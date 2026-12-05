@@ -1,0 +1,6 @@
+[Unit]
+Description=host-notify daily digest (sends at the configured local hour)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/host-notify digest

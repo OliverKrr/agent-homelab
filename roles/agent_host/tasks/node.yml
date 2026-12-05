@@ -1,0 +1,84 @@
+---
+- name: Add the NodeSource signing key
+  ansible.builtin.get_url:
+    url: https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key
+    dest: /usr/share/keyrings/nodesource.asc
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Add the NodeSource apt repository (Node {{ nodejs_major }}.x)
+  ansible.builtin.copy:
+    content: "deb [signed-by=/usr/share/keyrings/nodesource.asc] https://deb.nodesource.com/node_{{ nodejs_major }}.x nodistro main\n"
+    dest: /etc/apt/sources.list.d/nodesource.list
+    owner: root
+    group: root
+    mode: "0644"
+  register: nodesource_repo
+
+# NodeSource's nodejs bundles npm and conflicts with Debian's npm, which drags in hundreds of
+# node-* libraries. Remove it first so the switch is a plain upgrade.
+- name: Remove Debian's npm (NodeSource's nodejs ships its own)
+  ansible.builtin.apt:
+    name: npm
+    state: absent
+    autoremove: true
+
+- name: Install Node.js {{ nodejs_major }}
+  ansible.builtin.apt:
+    name: ["nodejs={{ nodejs_major }}.*", git]
+    state: present
+    update_cache: true
+    # a freshly added repo has no index yet, whatever the cache age says
+    cache_valid_time: "{{ 0 if nodesource_repo is changed else 3600 }}"
+  # check mode never wrote the repo, so the pinned version does not resolve
+  when: not ansible_check_mode
+
+- name: Create the agent users (no sudo, no docker, the isolation boundary)
+  ansible.builtin.user:
+    name: "{{ item.user }}"
+    shell: /bin/bash
+    create_home: true
+    groups: []
+    append: false
+  loop: "{{ claude_agents | unique(attribute='user') }}"
+  loop_control:
+    label: "{{ item.user }}"
+
+- name: Point each agent user's npm at a per-user prefix
+  ansible.builtin.copy:
+    content: "prefix=/home/{{ item.user }}/.npm-global\n"
+    dest: "/home/{{ item.user }}/.npmrc"
+    owner: "{{ item.user }}"
+    group: "{{ item.user }}"
+    mode: "0644"
+  loop: "{{ claude_agents | unique(attribute='user') }}"
+  loop_control:
+    label: "{{ item.user }}"
+
+- name: Put the npm prefix on each agent user's PATH
+  ansible.builtin.lineinfile:
+    path: "/home/{{ item.user }}/.profile"
+    line: 'export PATH="$HOME/.npm-global/bin:$PATH"'
+    create: true
+    owner: "{{ item.user }}"
+    group: "{{ item.user }}"
+    mode: "0644"
+  loop: "{{ claude_agents | unique(attribute='user') }}"
+  loop_control:
+    label: "{{ item.user }}"
+
+# npm, not the native installer: the native one has had ARM64 bugs, and a per-user npm prefix gives
+# every agent its own binary that one updater manages. The CLI's self-update is off for every
+# process (managed settings), so two updaters never write the prefix at once.
+- name: Install Claude Code into each agent user's npm prefix
+  ansible.builtin.command:
+    cmd: npm install -g @anthropic-ai/claude-code
+    creates: "/home/{{ item.user }}/.npm-global/bin/claude"
+  become: true
+  become_user: "{{ item.user }}"
+  loop: "{{ claude_agents | unique(attribute='user') }}"
+  loop_control:
+    label: "{{ item.user }}"
+  # check mode cannot become a user that a real run would only just create
+  when: not ansible_check_mode

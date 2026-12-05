@@ -1,0 +1,14 @@
+[Unit]
+Description=Mail when earlyoom ends a process
+After=earlyoom.service
+
+[Service]
+ExecStart=/usr/local/sbin/earlyoom-mail.sh
+Restart=always
+RestartSec=10
+MemoryMax=64M
+# it must keep running when memory is short, which is the moment it exists for
+OOMScoreAdjust=-500
+
+[Install]
+WantedBy=multi-user.target

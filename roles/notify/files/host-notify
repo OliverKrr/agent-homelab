@@ -1,0 +1,531 @@
+#!/usr/bin/python3 -I
+"""host-notify: the one way the host's scripts send mail.
+
+Every mail leads with a traffic light and a takeaway table (what, impact, your action, status),
+details below. Alerts that fire within a few minutes of each other go out as ONE mail; the same
+alert (same --key) is mailed again only after 24 h while it stays open, and once more as resolved.
+Info goes into one daily digest.
+
+    <details> | host-notify send --level red|orange|green --key KEY --title TEXT
+                    [--impact TEXT] [--action TEXT] [--status TEXT] [--source NAME] [--now] [--after N]
+                    --after N: mail only once KEY failed N times in a row (no `ok` between), for
+                    checks where one miss is noise (a probe timing out under load)
+    host-notify ok --key KEY             the problem behind KEY is gone (resolves an open incident)
+    host-notify flush                    mail the queued alerts (started 2 min after the first one)
+    host-notify digest [--force]         the daily info digest (hourly timer; sends at digest_hour)
+    host-notify hc-poll [--seed]         healthchecks.io: ping the heartbeat, raise/resolve late checks;
+                                         also flags services stuck in a restart loop (watch_units)
+    host-notify list                     open incidents
+    host-notify test                     one sample mail per level and a bundle
+
+Levels: red = action needed, orange = handled or self-healing, keep an eye; green = info.
+
+Config: /etc/host-notify.json (written by the notify role):
+    to            recipient
+    home_tz       timezone the mails are written in
+    tz_file       optional file holding the reader's current timezone (travel); the digest follows it
+    digest_hour   local hour the digest goes out
+    watch_units   systemd unit patterns checked for restart loops
+    hc_alias      {healthchecks.io check name: host-notify key} for jobs that also report here
+    heartbeat     name of the healthchecks.io check that proves this host and its notifier are alive
+    admin_hint    who to ask when something needs a look ("your admin agent", "the on-call person")
+"""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import fnmatch
+import html
+import io
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime
+from email.message import EmailMessage
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+CONF = Path(os.environ.get("HOST_NOTIFY_CONF", "/etc/host-notify.json"))
+STATE_DIR = Path(os.environ.get("HOST_NOTIFY_STATE", "/var/lib/host-notify"))
+SELF = "/usr/local/sbin/host-notify"
+REMIND_S = 24 * 3600  # same open alert: one mail per day at most
+EXPIRE_S = 24 * 3600  # an alert not seen for a day counts as gone (next one mails again)
+BUNDLE_S = 120  # wait this long after the first alert for others to join it
+HC_API = "https://healthchecks.io/api/v3"
+HC_KEY = Path("/etc/healthchecks/api-key")
+HC_HEARTBEAT = Path("/etc/healthchecks/heartbeat-url")
+
+LEVELS = {
+    "red": ("🔴", "Action needed", "#c62828"),
+    "orange": ("🟠", "Heads-up", "#e65100"),
+    "green": ("🟢", "Info", "#2e7d32"),
+}
+RANK = {"green": 0, "orange": 1, "red": 2}
+
+
+def conf() -> dict:
+    c = {"to": "root", "home_tz": "UTC", "tz_file": "", "digest_hour": 7, "watch_units": [],
+         "hc_alias": {}, "heartbeat": "host-heartbeat", "admin_hint": "your admin agent"}
+    try:
+        c |= json.loads(CONF.read_text())
+    except FileNotFoundError:
+        pass
+    return c
+
+
+def local_tz(c: dict) -> ZoneInfo:
+    try:
+        return ZoneInfo(Path(c["tz_file"]).read_text().strip())
+    except Exception:
+        return ZoneInfo(c["home_tz"])
+
+
+class State:
+    """incidents.json, queue.json, digest.json under one lock."""
+
+    def __enter__(self) -> State:
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        self.lock = open(STATE_DIR / "lock", "w")
+        fcntl.flock(self.lock, fcntl.LOCK_EX)
+        self.inc = self._load("incidents.json", {})
+        self.queue = self._load("queue.json", [])
+        self.digest = self._load("digest.json", {"items": [], "sent": ""})
+        return self
+
+    def _load(self, name: str, default):
+        try:
+            return json.loads((STATE_DIR / name).read_text())
+        except (FileNotFoundError, ValueError):
+            return default
+
+    def __exit__(self, *exc) -> None:
+        for name, val in (("incidents.json", self.inc), ("queue.json", self.queue), ("digest.json", self.digest)):
+            tmp = STATE_DIR / (name + ".tmp")
+            tmp.write_text(json.dumps(val, indent=1, ensure_ascii=False))
+            tmp.replace(STATE_DIR / name)
+        self.lock.close()
+
+    def expire(self, now: float) -> None:
+        for k in [k for k, v in self.inc.items() if now - v["last_seen"] > EXPIRE_S]:
+            del self.inc[k]
+
+
+# ----------------------------------------------------------------- mail rendering
+def ago(seconds: float) -> str:
+    m = int(seconds // 60)
+    return f"{m} min" if m < 120 else f"{m // 60} h {m % 60:02d} min" if m < 2880 else f"{m // 1440} days"
+
+
+def fmt_time(ts: float, c: dict) -> str:
+    here = datetime.fromtimestamp(ts, ZoneInfo(c["home_tz"]))
+    there = datetime.fromtimestamp(ts, local_tz(c))
+    s = f"{here:%a %d %b %H:%M} {here.tzname()}"
+    if there.utcoffset() != here.utcoffset():
+        s += f" ({there:%H:%M} your time)"
+    return s
+
+
+def rows_of(item: dict) -> list[tuple[str, str]]:
+    rows = [("What happened", item["title"])]
+    for label, k in (("Impact", "impact"), ("Your action", "action"), ("Status", "status")):
+        if item.get(k):
+            rows.append((label, item[k]))
+    if item.get("count", 1) > 1:
+        rows.append(("Repeats", f"{item['count']}× since {item['first_h']}"))
+    return rows
+
+
+def html_table(rows: list[tuple[str, str]]) -> str:
+    out = ['<table cellpadding="8" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:15px">']
+    for label, val in rows:
+        bold = "font-weight:bold;" if label == "Your action" else ""
+        out.append(
+            f'<tr><td style="border-bottom:1px solid #ddd;color:#555;white-space:nowrap;vertical-align:top;width:1%">'
+            f'{html.escape(label)}</td><td style="border-bottom:1px solid #ddd;{bold}">{html.escape(val)}</td></tr>'
+        )
+    return "".join(out) + "</table>"
+
+
+def banner(level: str, headline: str) -> str:
+    emoji, word, color = LEVELS[level]
+    return (
+        f'<div style="background:{color};color:#fff;padding:14px 16px;border-radius:8px 8px 0 0">'
+        f'<div style="font-size:13px;letter-spacing:1px;text-transform:uppercase">{emoji} {word}</div>'
+        f'<div style="font-size:19px;font-weight:bold;margin-top:4px">{html.escape(headline)}</div></div>'
+    )
+
+
+def details_block(item: dict) -> str:
+    d = item.get("details", "").strip()
+    if not d:
+        return ""
+    return (
+        f'<div style="margin-top:10px;color:#555;font-size:13px">Details · {html.escape(item.get("source", ""))}</div>'
+        f'<pre style="background:#f5f5f5;padding:10px;border-radius:6px;font-size:12px;white-space:pre-wrap;'
+        f'word-break:break-word">{html.escape(d[:20000])}</pre>'
+    )
+
+
+def compose(items: list[dict], c: dict, digest: bool = False) -> tuple[str, str, str]:
+    """-> subject, plain text, html for one alert, a bundle, or the digest."""
+    # The digest is info by definition: a green banner to match its subject. Open problems inside
+    # it keep their own light (they were mailed already).
+    level = "green" if digest else max((i["level"] for i in items), key=RANK.get)
+    emoji, word, _ = LEVELS[level]
+    host = socket.gethostname()
+    now = time.time()
+    if digest:
+        subject = f"🟢 {host} daily digest: {len(items)} item(s)"
+        headline = f"Daily digest, {datetime.fromtimestamp(now, local_tz(c)):%a %d %b}"
+    elif len(items) == 1:
+        subject = f"{emoji} {word} · {items[0]['title']}"
+        headline = items[0]["title"]
+    else:
+        subject = f"{emoji} {word} · {len(items)} problems at once: {items[0]['title']}"
+        headline = f"{len(items)} problems at once"
+
+    # plain text: same structure, readable in any client
+    pt = [f"{emoji} {word.upper()}: {headline}", ""]
+    h = ['<div style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;max-width:720px">', banner(level, headline)]
+    h.append('<div style="border:1px solid #ddd;border-top:0;padding:12px 16px;border-radius:0 0 8px 8px">')
+    if len(items) == 1 and not digest:
+        rows = rows_of(items[0])
+        pt += [f"{k + ':':14} {v}" for k, v in rows]
+        h.append(html_table(rows))
+        h.append(details_block(items[0]))
+        if items[0].get("details"):
+            pt += ["", "── Details ──", items[0]["details"].strip()[:20000]]
+    else:
+        # summary table first: one line per item, then each item in full
+        h.append('<table cellpadding="6" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:14px">')
+        h.append('<tr style="color:#555;text-align:left"><th></th><th>What</th><th>Your action</th></tr>')
+        for i in items:
+            e = LEVELS[i["level"]][0]
+            act = i.get("action") or ("see its own mail" if i["title"].startswith("Still open") else "—")
+            h.append(
+                f'<tr><td style="border-top:1px solid #ddd;vertical-align:top">{e}</td>'
+                f'<td style="border-top:1px solid #ddd">{html.escape(i["title"])}</td>'
+                f'<td style="border-top:1px solid #ddd">{html.escape(act)}</td></tr>'
+            )
+            pt.append(f"{e} {i['title']}  →  {act}")
+        h.append("</table>")
+        for i in items:
+            e = LEVELS[i["level"]][0]
+            h.append(f'<h3 style="margin:22px 0 6px;font-size:16px">{e} {html.escape(i["title"])}</h3>')
+            h.append(html_table(rows_of(i)[1:]) if len(rows_of(i)) > 1 else "")
+            h.append(details_block(i))
+            pt += ["", f"{e} {i['title']}"] + [f"  {k + ':':14} {v}" for k, v in rows_of(i)[1:]]
+            if i.get("details"):
+                pt += ["  ── Details ──", i["details"].strip()[:8000]]
+    foot = (
+        f"{host} · {fmt_time(now, c)} · the same open problem is mailed at most once a day, "
+        "and once more when it is resolved"
+    )
+    h.append(f'<p style="color:#888;font-size:12px;margin-top:16px">{html.escape(foot)}</p></div></div>')
+    pt += ["", "--", foot]
+    return subject, "\n".join(pt), "".join(h)
+
+
+def send_mail(c: dict, subject: str, text: str, html_body: str) -> bool:
+    msg = EmailMessage()
+    msg["To"] = c["to"]
+    msg["Subject"] = subject
+    msg.set_content(text)
+    msg.add_alternative(html_body, subtype="html")
+    try:
+        r = subprocess.run(["/usr/bin/msmtp", "-t"], input=msg.as_bytes(), capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"host-notify: msmtp failed: {exc}", file=sys.stderr)
+        return False
+    if r.returncode != 0:
+        print(f"host-notify: msmtp exit {r.returncode}: {r.stderr.decode(errors='replace')[:300]}", file=sys.stderr)
+    return r.returncode == 0
+
+
+# ----------------------------------------------------------------- commands
+def schedule_flush() -> None:
+    # One pending flush at a time: the fixed unit name makes a second start fail harmlessly.
+    subprocess.run(
+        ["systemd-run", "--quiet", "--collect", f"--on-active={BUNDLE_S}", "--unit=host-notify-flush",
+         SELF, "flush"],
+        capture_output=True,
+    )
+
+
+def cmd_send(a: argparse.Namespace, c: dict) -> None:
+    details = "" if sys.stdin.isatty() else sys.stdin.read()
+    now = time.time()
+    item = {"level": a.level, "key": a.key, "title": a.title, "impact": a.impact, "action": a.action,
+            "status": a.status, "source": a.source, "details": details, "ts": now}
+    if a.level == "green" and not a.now:
+        with State() as s:
+            s.digest["items"].append(item)
+        return
+    with State() as s:
+        s.expire(now)
+        inc = s.inc.get(a.key)
+        if inc:
+            inc["count"] += 1
+            inc["last_seen"] = now
+            if inc["last_mailed"] == 0 and inc["count"] < a.after:
+                return  # still below the --after threshold
+            escalated = RANK[a.level] > RANK[inc["level"]]
+            if not escalated and now - inc["last_mailed"] < REMIND_S:
+                return  # same open problem, mailed within the last day
+            inc["level"] = a.level
+        else:
+            inc = s.inc[a.key] = {"level": a.level, "title": a.title, "first": now, "last_seen": now,
+                                  "last_mailed": 0, "count": 1}
+            if a.after > 1:
+                return  # first miss of a noisy check: remember it, mail on the next one
+        inc["last_mailed"] = now
+        item["count"] = inc["count"]
+        item["first_h"] = fmt_time(inc["first"], c)
+        s.queue = [q for q in s.queue if q["key"] != a.key] + [item]
+    if a.now:
+        cmd_flush(c)
+    else:
+        schedule_flush()
+
+
+def cmd_ok(a: argparse.Namespace, c: dict) -> None:
+    now = time.time()
+    with State() as s:
+        inc = s.inc.pop(a.key, None)
+        if not inc:
+            return
+        queued = any(q["key"] == a.key for q in s.queue)
+        s.queue = [q for q in s.queue if q["key"] != a.key]
+        if inc["last_mailed"] == 0 or (queued and inc["count"] == 1):
+            return  # resolved before it was ever mailed: nothing to tell
+        res = {"level": "green", "key": a.key, "title": f"Resolved: {inc['title']}", "ts": now,
+               "status": f"OK again after {ago(now - inc['first'])}; seen {inc['count']}×",
+               "source": a.source or "", "details": a.note or ""}
+        if inc["level"] == "red":
+            s.queue.append(res)  # a red problem's all-clear is worth its own (bundled) mail
+        else:
+            s.digest["items"].append(res)
+    schedule_flush()
+
+
+def cmd_flush(c: dict) -> None:
+    with State() as s:
+        items, s.queue = s.queue, []
+    if not items:
+        return
+    items.sort(key=lambda i: (-RANK[i["level"]], i["ts"]))
+    if not send_mail(c, *compose(items, c)):
+        with State() as s:  # put them back for the next flush
+            s.queue = items + s.queue
+
+
+def cmd_digest(a: argparse.Namespace, c: dict) -> None:
+    now = datetime.now(local_tz(c))
+    with State() as s:
+        if not a.force and (now.hour != c["digest_hour"] or s.digest.get("sent") == now.date().isoformat()):
+            return
+        items = s.digest["items"]
+        open_inc = list(s.inc.values())
+        s.digest = {"items": [], "sent": now.date().isoformat()}
+    if open_inc:
+        items = [{"level": v["level"], "key": "", "title": f"Still open: {v['title']}", "ts": v["first"],
+                  "status": f"since {ago(time.time() - v['first'])}, seen {v['count']}×"} for v in open_inc] + items
+    if not items:
+        return
+    if not send_mail(c, *compose(items, c, digest=True)):
+        with State() as s:
+            s.digest["items"] = [i for i in items if i.get("key")] + s.digest["items"]
+            s.digest["sent"] = ""
+
+
+def hc_call(key: str, method: str, url: str, body: dict | None = None) -> dict:
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method,
+                                 headers={"X-Api-Key": key, "Content-Type": "application/json",
+                                          "User-Agent": "host-notify"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        raw = r.read()
+    return json.loads(raw) if raw else {}
+
+
+def silent_too_long(ch: dict) -> bool:
+    """No ping at all for longer than period + grace (simple checks only; a cron check's slot is
+    the job's own business)."""
+    if ch.get("schedule") or not ch.get("last_ping"):
+        return not ch.get("schedule") and not ch.get("last_ping")
+    last = datetime.fromisoformat(ch["last_ping"]).timestamp()
+    return time.time() - last > ch.get("timeout", 0) + ch.get("grace", 0)
+
+
+def cmd_hc_poll(a: argparse.Namespace, c: dict) -> None:
+    """healthchecks.io stays the dead-man switch for the host as a whole (the heartbeat, the only
+    check that mails directly); every other check is read here and reported through host-notify,
+    bundled and deduplicated like everything else."""
+    check_restart_loops(c)  # first: it needs no network
+    try:
+        key = HC_KEY.read_text().strip()
+    except FileNotFoundError:
+        return
+    heartbeat, alias = c["heartbeat"], c["hc_alias"]
+    checks = hc_call(key, "GET", f"{HC_API}/checks/")["checks"]
+    if not any(ch["name"] == heartbeat for ch in checks):
+        new = hc_call(key, "POST", f"{HC_API}/checks/", {
+            "name": heartbeat, "timeout": 600, "grace": 1200, "channels": "*",
+            "desc": "The host is alive and its notifier works (host-notify hc-poll, every 5 min).",
+            "unique": ["name"]})
+        HC_HEARTBEAT.write_text(new["ping_url"] + "\n")
+        HC_HEARTBEAT.chmod(0o600)
+        print(f"created {heartbeat}")
+    for ch in checks:
+        if ch["name"] == heartbeat:
+            if not ch.get("channels"):
+                hc_call(key, "POST", ch["update_url"], {"channels": "*"})
+            continue
+        # every other check reports through host-notify, not healthchecks.io's own mail
+        if ch.get("channels"):
+            hc_call(key, "POST", ch["update_url"], {"channels": ""})
+            print(f"{ch['name']}: direct mail off (reported through host-notify)")
+    for ch in checks:
+        if ch["name"] == heartbeat:
+            continue
+        k = alias.get(ch["name"], f"healthchecks:{ch['name']}")
+        if ch["status"] == "down" and ch["name"] in alias and not silent_too_long(ch):
+            # The job reported a failure itself and alerts through host-notify with its own rules
+            # (e.g. --after 2); raising it here too would undercut them. Only a job that stopped
+            # pinging altogether is ours to report.
+            continue
+        if ch["status"] == "down":
+            if a.seed:
+                with State() as s:
+                    s.inc.setdefault(k, {"level": "orange", "title": f"{ch['name']} is late", "first": time.time(),
+                                         "last_seen": time.time(), "last_mailed": time.time(), "count": 1})
+                continue
+            plan = f"cron '{ch['schedule']}' {ch.get('tz', '')}" if ch.get("schedule") else f"every {ago(ch.get('timeout', 0))}"
+            last = ch.get("last_ping") or "never"
+            ns = argparse.Namespace(
+                level="orange", key=k, title=f"{ch['name']} failed or is late (healthchecks.io)",
+                impact="The job behind this check reported a failure or did not report in time.",
+                action=f"None for now. If it is still late tomorrow, ask {c['admin_hint']} to look at it.",
+                status=f"Expected {plan}, grace {ago(ch['grace'])}; last ping {last}",
+                source="healthchecks.io", now=False, after=1)
+            sys.stdin = open(os.devnull)
+            cmd_send(ns, c)
+        elif ch["status"] in ("up", "paused", "new"):
+            cmd_ok(argparse.Namespace(key=k, note="", source="healthchecks.io"), c)
+    # last: the heartbeat proves this whole path ran
+    try:
+        url = HC_HEARTBEAT.read_text().strip()
+        urllib.request.urlopen(url, timeout=15).read()
+    except (FileNotFoundError, urllib.error.URLError) as exc:
+        print(f"heartbeat ping failed: {exc}", file=sys.stderr)
+
+
+def check_restart_loops(c: dict) -> None:
+    """A unit that systemd keeps restarting still reads "active" between attempts, so nothing else
+    notices; a service can loop thousands of times over days. Compare NRestarts with the previous
+    poll (5 min ago); 3 or more since then is a loop."""
+    pats = c.get("watch_units", [])
+    if not pats:
+        return
+    out = subprocess.run(["systemctl", "list-units", "--type=service", "--all", "--plain", "--no-legend"],
+                         capture_output=True, text=True).stdout
+    units = [ln.split()[0] for ln in out.splitlines() if ln.split() and
+             any(fnmatch.fnmatch(ln.split()[0], p) for p in pats)]
+    if not units:
+        return
+    show = subprocess.run(["systemctl", "show", "-p", "Id", "-p", "NRestarts", *units],
+                          capture_output=True, text=True).stdout
+    now: dict[str, int] = {}
+    for block in show.strip().split("\n\n"):
+        f = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
+        if f.get("Id") and f.get("NRestarts", "").isdigit():
+            now[f["Id"]] = int(f["NRestarts"])
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    path = STATE_DIR / "restarts.json"
+    try:
+        before = json.loads(path.read_text())
+    except (FileNotFoundError, ValueError):
+        before = {}
+    path.write_text(json.dumps(now))
+    for unit, n in now.items():
+        k = f"restart-loop:{unit}"
+        if unit not in before:
+            continue
+        if n - before[unit] >= 3:
+            log = subprocess.run(["journalctl", "-u", unit, "-n", "15", "--no-pager", "-o", "cat"],
+                                 capture_output=True, text=True).stdout
+            sys.stdin = io.StringIO(log)
+            cmd_send(argparse.Namespace(
+                level="red", key=k, title=f"{unit} keeps crashing and restarting",
+                impact="The service is effectively down, although systemd shows it as running between attempts.",
+                action=f"Ask {c['admin_hint']} to look at it (the log below usually says why).",
+                status=f"{n - before[unit]} restarts in the last 5 min, {n} since boot",
+                source="host-notify restart watch", now=False, after=1), c)
+        elif n == before[unit]:
+            cmd_ok(argparse.Namespace(key=k, note="", source="host-notify restart watch"), c)
+
+
+def cmd_list(c: dict) -> None:
+    with State() as s:
+        s.expire(time.time())
+        for k, v in sorted(s.inc.items(), key=lambda kv: kv[1]["first"]):
+            print(f"{LEVELS[v['level']][0]} {k}: {v['title']} (since {fmt_time(v['first'], c)}, {v['count']}×)")
+        print(f"queued: {len(s.queue)}, digest items: {len(s.digest['items'])}")
+
+
+def cmd_test(c: dict) -> None:
+    one = {"level": "red", "key": "t1", "title": "Website returns errors (TEST)", "ts": time.time(),
+           "impact": "www.example.com shows an error page to visitors.",
+           "action": f"Restart the stack, or ask {c['admin_hint']}.",
+           "status": "Still failing; next reminder in 24 h; an all-clear mail follows automatically.",
+           "source": "check-website", "details": "HTTP 502 from https://www.example.com/\n(sample details)"}
+    two = {"level": "orange", "key": "t2", "title": "Restarted 2 unhealthy containers (TEST)", "ts": time.time(),
+           "impact": "web and worker were down for about a minute.",
+           "action": "None: they are healthy again.", "status": "Resolved automatically",
+           "source": "restart-unhealthy", "details": "(sample details)"}
+    three = {"level": "green", "key": "t3", "title": "nginx updated (TEST)", "ts": time.time(),
+             "impact": "Closes a published CVE.", "action": "None.", "source": "cve-watch"}
+    send_mail(c, *compose([one], c))
+    send_mail(c, *compose([one, two], c))
+    send_mail(c, *compose([three, dict(two, level="green", title="Resolved: disk almost full (TEST)")], c, digest=True))
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("send")
+    p.add_argument("--level", choices=LEVELS, required=True)
+    p.add_argument("--key", required=True)
+    p.add_argument("--title", required=True)
+    p.add_argument("--impact", default="")
+    p.add_argument("--action", default="")
+    p.add_argument("--status", default="")
+    p.add_argument("--source", default="")
+    p.add_argument("--now", action="store_true", help="skip the bundling wait (and the digest, for green)")
+    p.add_argument("--after", type=int, default=1, help="mail only after N consecutive failures")
+    p = sub.add_parser("ok")
+    p.add_argument("--key", required=True)
+    p.add_argument("--note", default="")
+    p.add_argument("--source", default="")
+    sub.add_parser("flush")
+    p = sub.add_parser("digest")
+    p.add_argument("--force", action="store_true")
+    p = sub.add_parser("hc-poll")
+    p.add_argument("--seed", action="store_true", help="count checks already down as mailed")
+    sub.add_parser("list")
+    sub.add_parser("test")
+    a = ap.parse_args()
+    c = conf()
+    {"send": lambda: cmd_send(a, c), "ok": lambda: cmd_ok(a, c), "flush": lambda: cmd_flush(c),
+     "digest": lambda: cmd_digest(a, c), "hc-poll": lambda: cmd_hc_poll(a, c), "list": lambda: cmd_list(c),
+     "test": lambda: cmd_test(c)}[a.cmd]()
+
+
+if __name__ == "__main__":
+    main()

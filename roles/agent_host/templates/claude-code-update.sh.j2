@@ -1,0 +1,259 @@
+#!/bin/bash
+# {{ ansible_managed }}
+#
+# Nightly Claude Code update for every agent in /etc/claude-agents/agents (cron 04:15, root):
+# npm once per user, a restart per unit, one report for all.
+#
+# 1. Ask npm for the version behind the "{{ claude_code_channel }}" dist-tag and install it into the
+#    user's npm prefix, running npm as that user.
+# 2. Run the new `claude --version`. If the install failed, or the binary does not run (say a future
+#    postinstall needs a newer Node than this host has), reinstall the previous version and report.
+# 3. Restart the unit so the server runs the new binary, but only while it has no session open.
+#    Sessions are child processes of the unit's main PID. The script polls for up to
+#    CLAUDE_UPDATE_IDLE_WAIT_MIN minutes (default 120). A restart that cannot happen tonight stays
+#    pending in /var/lib/claude-code-update and is retried the next night; after 3 nights it counts
+#    as a problem.
+# 4. Check the claude.ai login: alert when the refresh token has less than 7 days left, or when the
+#    server is down (it exits at once when the login is dead). Re-login is interactive
+#    (claude-login), so this only warns.
+#
+# Healthchecks check config that matches the cron: period 1 day, grace 3 h. Variable:
+# healthchecks_claude_update_url (optional). Problems also go out through host-notify, so the
+# updater never fails silently.
+#
+# NOTE FOR EDITORS: the body sits inside a Jinja raw block because bash's array-length syntax opens
+# with a brace-hash pair that Jinja reads as a comment tag. Anything that needs an Ansible variable
+# goes above it. Do not name the raw tags in a comment either: Jinja would act on them.
+set -u
+
+HC_URL="{{ healthchecks_claude_update_url | default('') }}"
+CHANNEL="{{ claude_code_channel }}"
+{% raw %}
+AGENTS=/etc/claude-agents/agents
+# cron's PATH lacks /usr/sbin, where runuser lives
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+PKG=@anthropic-ai/claude-code
+STATE_DIR=/var/lib/claude-code-update
+IDLE_WAIT_MIN="${CLAUDE_UPDATE_IDLE_WAIT_MIN:-120}"
+MAX_PENDING_DAYS=3
+MIN_REFRESH_DAYS=7
+
+exec 9>/run/claude-code-update.lock
+flock -n 9 || { echo "another update run is active"; exit 0; }
+mkdir -p "$STATE_DIR"
+
+problems=()
+notes=()
+
+# name:user:unit:required, one per agent
+TARGETS=$(awk '$1 !~ /^#/ && NF {print $1":"$2":"$3":"$4}' "$AGENTS" 2>/dev/null)
+
+# npm and the CLI run as the target user with a clean environment: that user's own npmrc (prefix
+# ~/.npm-global), never root's. USER_ and HOME_ are set per target by update_target.
+as_user() {
+  (cd "$HOME_" && runuser -u "$USER_" -- env -i \
+    HOME="$HOME_" \
+    PATH="$HOME_/.npm-global/bin:/usr/local/bin:/usr/bin:/bin" \
+    DISABLE_AUTOUPDATER=1 \
+    "$@")
+}
+
+installed_version() {
+  as_user timeout 60 "$CLAUDE" --version 2>/dev/null | awk 'NR==1 {print $1}'
+}
+
+npm_install() { # $1 = exact version
+  as_user timeout 900 npm install -g --no-fund --no-audit "${PKG}@$1" 2>&1 | tail -5
+  return "${PIPESTATUS[0]}"
+}
+
+pending_file() { echo "$STATE_DIR/restart-pending-$1"; }
+
+declare -A DONE_USER=()
+
+update_target() {
+NAME_=$1; USER_=$2; UNIT=$3; REQUIRED=$4
+RELOGIN="sudo claude-login -a $NAME_ start"
+HOME_=$(getent passwd "$USER_" | cut -d: -f6)
+CLAUDE=$HOME_/.npm-global/bin/claude
+PENDING=$(pending_file "$NAME_")
+
+if [ ! -x "$CLAUDE" ]; then
+  # The package without its bin link is an install that was cut off (a host freeze in the middle of
+  # npm's rename): every later run would skip it here while the server fails all day. Reinstall.
+  if [ -d "$HOME_/.npm-global/lib/node_modules/${PKG}" ]; then
+    problems+=("${USER_}: the CLI binary was missing (interrupted install?), reinstalling")
+    rm -f "$HOME_"/.npm-global/bin/.claude-*   # npm's half-renamed link
+  else
+    notes+=("${USER_}: no CLI installed yet, skipped")
+    return
+  fi
+fi
+
+# --- 1. Install (once per user) -----------------------------------------------
+if [ -z "${DONE_USER[$USER_]:-}" ]; then
+  DONE_USER[$USER_]=1
+  current=$(installed_version)
+  target=$(as_user timeout 120 npm view "${PKG}@${CHANNEL}" version 2>/dev/null | tail -1)
+  if [ -z "$target" ]; then
+    problems+=("${USER_}: npm registry lookup for ${PKG}@${CHANNEL} failed")
+  elif [ "$target" = "$current" ]; then
+    notes+=("${USER_}: up to date: ${current}")
+  else
+    out=$(npm_install "$target"); rc=$?
+    now_version=$(installed_version)
+    if [ "$rc" -eq 0 ] && [ "$now_version" = "$target" ]; then
+      notes+=("${USER_}: updated ${current:-none} -> ${target}")
+      # every agent of this user runs the binary just replaced
+      for t in $TARGETS; do
+        IFS=: read -r n u _ _ <<<"$t"
+        [ "$u" = "$USER_" ] && touch "$(pending_file "$n")"
+      done
+    else
+      problems+=("${USER_}: install of ${target} failed (npm exit ${rc}, binary reports '${now_version:-nothing}'): ${out}")
+      if [ -n "$current" ]; then
+        out=$(npm_install "$current"); rc=$?
+        if [ "$rc" -eq 0 ] && [ "$(installed_version)" = "$current" ]; then
+          notes+=("${USER_}: rolled back to ${current}")
+        else
+          problems+=("${USER_}: ROLLBACK to ${current} failed, the CLI may not run: ${out}")
+        fi
+      fi
+    fi
+  fi
+fi
+
+# --- 2. Restart the server onto the new binary --------------------------------
+main_pid() { systemctl show "$UNIT" -p MainPID --value 2>/dev/null; }
+open_sessions() { pgrep -c -P "$1" 2>/dev/null || true; }
+
+if [ -f "$PENDING" ]; then
+  pid=$(main_pid)
+  if [ "$(systemctl is-active "$UNIT" 2>/dev/null)" != "active" ] || [ -z "$pid" ] || [ "$pid" = "0" ]; then
+    # Not running (e.g. waiting for the one-time login): its next start picks up the new binary.
+    rm -f "$PENDING"
+  elif [ $(( $(date +%s) - $(ps -o etimes= -p "$pid" | tr -d ' ' || echo 0) )) -gt "$(stat -c %Y "$PENDING")" ]; then
+    # Started after the install (a reboot, or Restart=always after a network drop).
+    rm -f "$PENDING"
+    notes+=("${NAME_}: server already restarted since the install")
+  else
+    waited=0
+    while [ "$(open_sessions "$pid")" -gt 0 ] && [ "$waited" -lt "$IDLE_WAIT_MIN" ]; do
+      sleep 300
+      waited=$(( waited + 5 ))
+    done
+    busy=$(open_sessions "$pid")
+    if [ "$busy" -gt 0 ]; then
+      age_d=$(( ( $(date +%s) - $(stat -c %Y "$PENDING") ) / 86400 ))
+      notes+=("${NAME_}: restart deferred: ${busy} session(s) open (pending ${age_d}d)")
+      if [ "$age_d" -ge "$MAX_PENDING_DAYS" ]; then
+        problems+=("${NAME_}: server restart pending for ${age_d} days, sessions never idle at night")
+      fi
+    elif systemctl restart "$UNIT"; then
+      sleep 15
+      if [ "$(systemctl is-active "$UNIT")" = "active" ]; then
+        rm -f "$PENDING"
+        notes+=("${NAME_}: restarted ${UNIT}")
+      else
+        problems+=("${NAME_}: ${UNIT} not active 15s after restart: $(journalctl -u "$UNIT" -n 5 --no-pager -o cat | tail -5)")
+      fi
+    else
+      problems+=("${NAME_}: systemctl restart ${UNIT} failed")
+    fi
+  fi
+fi
+
+# --- 3. Is the claude.ai login alive? -----------------------------------------
+# Only the expiry timestamps are read, never the tokens. The short access token refreshes itself;
+# the refresh token behind it is what dies. It expires about 30 days after the login, and two
+# processes of one login refreshing at once can invalidate it. Recovery is the interactive
+# claude-login, so the job of this check is to say so early.
+CRED=$HOME_/.claude/.credentials.json
+if [ ! -f "$CRED" ]; then
+  if [ "$REQUIRED" = required ]; then
+    problems+=("${NAME_}: no claude.ai login (${CRED} missing): ${RELOGIN}")
+  else
+    notes+=("${NAME_}: not logged in yet (${RELOGIN})")
+  fi
+else
+  read -r access_exp refresh_exp < <(python3 -I -c '
+import json, sys
+o = json.load(open(sys.argv[1])).get("claudeAiOauth", {})
+print(int(o.get("expiresAt") or 0), int(o.get("refreshTokenExpiresAt") or 0))
+' "$CRED" 2>/dev/null || echo "0 0")
+  now=$(date +%s)
+  if [ "$refresh_exp" -gt 0 ]; then
+    refresh_h=$(( (refresh_exp / 1000 - now) / 3600 ))
+    notes+=("${NAME_}: refresh token: $(( refresh_h / 24 ))d $(( refresh_h % 24 ))h left")
+    if [ "$refresh_h" -lt $(( MIN_REFRESH_DAYS * 24 )) ]; then
+      problems+=("${NAME_}: claude.ai refresh token expires in ${refresh_h}h: re-login before it does: ${RELOGIN}")
+    fi
+  else
+    notes+=("${NAME_}: refresh token expiry not recorded")
+  fi
+  # The CLI leaves expiresAt at 0 after a refresh it could not complete.
+  [ "$access_exp" -eq 0 ] && notes+=("${NAME_}: access token expiresAt is 0 (a failed refresh leaves this)")
+  # The server exits within a second when the login is dead, so a unit that is not active while
+  # credentials exist is the reliable signal.
+  if [ "$(systemctl is-active "$UNIT" 2>/dev/null)" != "active" ]; then
+    problems+=("${NAME_}: ${UNIT} is not running: $(journalctl -u "$UNIT" -n 20 --no-pager -o cat | grep -m1 -E 'Error|logged in' || echo 'see journalctl'). If it says to log in: ${RELOGIN}")
+  fi
+fi
+notes+=("${NAME_}: installed $(installed_version)")
+}
+
+[ -n "$TARGETS" ] || notes+=("no agents in $AGENTS")
+for spec in $TARGETS; do
+  IFS=: read -r n u unit req <<<"$spec"
+  update_target "$n" "$u" "$unit" "$req"
+done
+
+# --- Report -------------------------------------------------------------------
+body=$(
+  printf 'Host: %s\nChecked: %s\nChannel: %s\n\n' "$(hostname)" "$(date --iso-8601=seconds)" "$CHANNEL"
+  if [ "${#problems[@]}" -gt 0 ]; then
+    printf 'PROBLEMS:\n'
+    printf -- '- %s\n' "${problems[@]}"
+    printf '\n'
+  fi
+  printf 'Status:\n'
+  printf -- '- %s\n' "${notes[@]}"
+)
+printf '%s\n' "$body"
+# A status page can show the last report; it holds no secrets.
+printf '%s\n' "$body" > "$STATE_DIR/last-report.txt.tmp" && chmod 0644 "$STATE_DIR/last-report.txt.tmp" \
+  && mv "$STATE_DIR/last-report.txt.tmp" "$STATE_DIR/last-report.txt"
+
+if [ -n "$HC_URL" ]; then
+  suffix=""
+  [ "${#problems[@]}" -gt 0 ] && suffix="/fail"
+  curl -fsS -m 10 --retry 2 -H 'Content-Type: text/plain' \
+    --data-binary "$body" -o /dev/null "${HC_URL}${suffix}" || true
+fi
+# A login that runs out needs a person (red, reminded daily until renewed); anything else the
+# updater retries itself (orange). Each clears itself once a night is clean.
+login=(); other=()
+for p in "${problems[@]}"; do
+  case "$p" in *"refresh token expires"*|*"no claude.ai login"*) login+=("$p") ;; *) other+=("$p") ;; esac
+done
+if [ "${#login[@]}" -gt 0 ]; then
+  printf '%s\n' "$body" | host-notify send --level red --key claude-login --source claude-code-update \
+    --title "Claude login runs out: ${login[0]%%:*}" \
+    --impact "When it expires, that agent (Remote Control, routines) stops working." \
+    --action "Renew the login: sudo claude-login -a <agent> start, then open the URL; takes a minute." \
+    --status "$(printf '%s; ' "${login[@]}" | sed 's/: re-login before it does.*//; s/; $//')" || true
+else
+  host-notify ok --key claude-login --source claude-code-update || true
+fi
+if [ "${#other[@]}" -gt 0 ]; then
+  printf '%s\n' "$body" | host-notify send --level orange --key claude-update --source claude-code-update \
+    --title "Claude Code update: ${other[0]:0:90}" \
+    --impact "The CLI may stay on its old version for now; the running servers keep working." \
+    --action "None: the updater retries every night. If this is still open in 24 h, have it looked at." \
+    --status "${#other[@]} problem(s) in tonight's run" || true
+else
+  host-notify ok --key claude-update --source claude-code-update || true
+fi
+{% endraw %}
+exit 0

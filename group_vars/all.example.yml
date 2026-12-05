@@ -1,0 +1,45 @@
+---
+# Copy to group_vars/all.yml (gitignored) and adjust. Every variable has a default in its role's
+# defaults/main.yml; this file lists the ones you are likely to set.
+
+# --- which roles run --------------------------------------------------------
+enable_base: true
+enable_raspberry_pi: false   # true on a Raspberry Pi: memory cgroup + PSI kernel flags
+enable_notify: true
+enable_agent_host: true
+
+# --- base -------------------------------------------------------------------
+base_locale: "en_GB.UTF-8"
+base_docker: true
+# On a Raspberry Pi, also take the kernel, firmware and Chromium updates unattended:
+# unattended_extra_origins:
+#   - "site=deb.nodesource.com"
+#   - "origin=Raspberry Pi Foundation,codename=${distro_codename}"
+unattended_reboot_time: "03:30"
+
+# --- notify -----------------------------------------------------------------
+alert_email_to: "you@example.com"
+smtp_host: "smtp.example.com"
+smtp_port: 587
+smtp_user: "homelab@example.com"
+notify_home_tz: "Europe/London"
+notify_digest_hour: 7
+
+# --- agent_host -------------------------------------------------------------
+nodejs_major: 24
+claude_code_channel: latest
+claude_agents:
+  - name: agent
+    user: agent
+    workspace: /home/agent/workspace
+    workspace_repo: ""            # e.g. git@github.com:you/agent-workspace.git
+    session_name: homelab-agent
+    capacity: 3
+    spawn: same-dir
+    memory_max: 1G
+    login_required: true
+    git_name: "Homelab agent (Claude Code)"
+    git_email: "agent@users.noreply.github.com"
+# Secrets of your own services the guard should refuse, as [regex, why]:
+# secret_guard_extra_paths:
+#   - ['my-app/credentials\.toml', "my app's API keys"]

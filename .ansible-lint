@@ -1,0 +1,8 @@
+---
+profile: production
+exclude_paths:
+  - .github/
+  - .ansible/
+skip_list:
+  - name[template]       # task names carry the agent name ("{{ agent.name }}: ...")
+  - var-naming[no-role-prefix]   # shared variables (alert_email_to, claude_agents) span roles

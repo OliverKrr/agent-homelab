@@ -1,0 +1,52 @@
+---
+# Managed settings apply to every Claude Code process on the host, whichever user starts it, and no
+# session can drop them: the Remote Control units, the sessions they spawn, cron routines and an
+# admin's own sessions.
+#
+# The PreToolUse hook is the secret guard (files/claude-secret-guard.py, tests in tests/): it
+# refuses tool calls that would read the vault password, decrypt the vault, read a rendered env
+# file, container env or a Claude login. A managed hook reaches running sessions too, so it fails
+# open on any internal error: a bug in it must never stop every agent.
+- name: Ensure the Claude Code managed-settings directory
+  ansible.builtin.file:
+    path: /etc/claude-code
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the secret guard hook
+  ansible.builtin.copy:
+    src: claude-secret-guard.py
+    dest: /etc/claude-code/secret-guard.py
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the secret guard's site config
+  ansible.builtin.copy:
+    dest: /etc/claude-code/secret-guard.json
+    owner: root
+    group: root
+    mode: "0644"
+    content: "{{ {'paths': secret_guard_extra_paths, 'vault_file': secret_guard_vault_file} | to_nice_json }}\n"
+
+- name: Write the managed settings (no self-update, env, deny rules, secret guard)
+  ansible.builtin.copy:
+    dest: /etc/claude-code/managed-settings.json
+    owner: root
+    group: root
+    mode: "0644"
+    content: "{{ managed | to_nice_json }}\n"
+  vars:
+    managed:
+      env: "{{ {'DISABLE_AUTOUPDATER': '1'} | combine(claude_managed_env) }}"
+      permissions:
+        deny: "{{ claude_managed_deny }}"
+      hooks:
+        PreToolUse:
+          - matcher: "Bash|Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob"
+            hooks:
+              - type: command
+                command: "/usr/bin/python3 -I /etc/claude-code/secret-guard.py"
+                timeout: 10

@@ -1,0 +1,24 @@
+---
+# agent-homelab: turn a Debian host into an always-on home for Claude Code agents.
+# Each role runs behind its tag and can be switched off with its enable flag (group_vars/all.yml).
+#   just check                      dry run with diff
+#   just deploy                     everything
+#   just deploy --tags agent_host   one role
+- name: Agent homelab
+  hosts: homelab
+  become: true
+  vars_files:
+    - "{{ secrets_file | default('secrets.yml') }}"
+  roles:
+    - role: base
+      tags: [base]
+      when: enable_base | default(true)
+    - role: raspberry_pi
+      tags: [raspberry_pi]
+      when: enable_raspberry_pi | default(false)
+    - role: notify
+      tags: [notify]
+      when: enable_notify | default(true)
+    - role: agent_host
+      tags: [agent_host]
+      when: enable_agent_host | default(true)

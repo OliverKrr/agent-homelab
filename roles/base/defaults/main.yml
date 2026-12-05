@@ -1,0 +1,25 @@
+---
+base_locale: "en_GB.UTF-8"
+base_extra_packages: []
+# Docker from Debian's repos, plus the swap-limit watcher for containers.
+base_docker: true
+# Reclaim protection per container name, in MiB: what the kernel keeps in RAM for the serving
+# containers under memory pressure, e.g. {web: 192, db: 256}. Empty = none.
+container_memory_low_mb: {}
+
+# earlyoom: SIGTERM when available RAM <= 8 % and free swap <= 15 %, SIGKILL at 4 % / 8 %.
+earlyoom_args: "-m 8,4 -s 15,8 -r 3600"
+earlyoom_prefer: ['claude', 'claude\.exe', 'chromium', 'chrome', 'node']
+earlyoom_avoid: ['mariadbd', 'mysqld', 'postgres', 'dockerd', 'containerd', 'containerd-shim', 'docker-proxy',
+                 'nginx', 'php-fpm.*', 'redis-server', 'sshd', 'tailscaled', 'NetworkManager', 'systemd.*',
+                 'cron', 'earlyoom']
+
+# unattended-upgrades: origins beyond Debian's own (matched on codename, see tasks/upgrades.yml).
+# A Raspberry Pi adds "origin=Raspberry Pi Foundation,codename=${distro_codename}" (kernel,
+# firmware, Chromium); the agent_host role's NodeSource repo is matched by site.
+unattended_extra_origins:
+  - "site=deb.nodesource.com"
+unattended_reboot: true
+unattended_reboot_time: "03:30"
+# healthchecks.io ping URL for the watchdog (period 1 day, grace 6 h); empty = mail only.
+healthchecks_unattended_url: ""

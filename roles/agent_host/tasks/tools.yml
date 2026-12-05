@@ -1,0 +1,76 @@
+---
+# /etc/claude-agents/agents lists every agent for the updater and the login helper:
+# name user unit login_required
+- name: Ensure /etc/claude-agents
+  ansible.builtin.file:
+    path: /etc/claude-agents
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the agent list
+  ansible.builtin.copy:
+    dest: /etc/claude-agents/agents
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by agent-homelab (Ansible)
+      # name user unit login_required
+      {% for a in claude_agents %}
+      {{ a.name }} {{ a.user }} claude-remote-control-{{ a.name }} {{ 'required' if a.login_required | default(true) else 'optional' }}
+      {% endfor %}
+
+- name: Install the nightly Claude Code updater
+  ansible.builtin.template:
+    src: claude-code-update.sh.j2
+    dest: /usr/local/sbin/claude-code-update.sh
+    owner: root
+    group: root
+    mode: "0755"
+
+# 04:15: after the unattended-upgrades reboot window, before the morning's routines. Root, because
+# restarting a unit needs it; npm itself runs as each agent user.
+- name: Run the updater nightly
+  ansible.builtin.cron:
+    name: "claude-code update"
+    hour: "4"
+    minute: "15"
+    user: root
+    job: "/usr/local/sbin/claude-code-update.sh >/dev/null 2>&1"
+
+# On demand: -e claude_code_update=true runs the same script without waiting for busy sessions.
+- name: Update Claude Code now (only with -e claude_code_update=true)
+  ansible.builtin.command:
+    cmd: /usr/local/sbin/claude-code-update.sh
+  environment:
+    CLAUDE_UPDATE_IDLE_WAIT_MIN: "0"
+  register: claude_update_run
+  changed_when: "'updated ' in claude_update_run.stdout or 'restarted ' in claude_update_run.stdout"
+  failed_when: "'PROBLEMS:' in claude_update_run.stdout"
+  when: (claude_code_update | default(false) | bool) and not ansible_check_mode
+
+- name: Show the update result
+  ansible.builtin.debug:
+    msg: "{{ claude_update_run.stdout_lines }}"
+  when: claude_update_run is not skipped and claude_update_run.stdout_lines is defined
+
+# Renewing a login needs no terminal on the host: an admin session runs `sudo claude-login -a <name>
+# start`, relays the URL, and feeds the code back. Root-owned in sbin, reached only through sudo;
+# the agent users gain nothing.
+- name: Install claude-login (claude.ai re-login without a terminal)
+  ansible.builtin.copy:
+    src: claude-login
+    dest: /usr/local/sbin/claude-login
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the workspace autosave script
+  ansible.builtin.copy:
+    src: claude-workspace-autosave
+    dest: /usr/local/bin/claude-workspace-autosave
+    owner: root
+    group: root
+    mode: "0755"

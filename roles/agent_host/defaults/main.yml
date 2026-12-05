@@ -1,0 +1,43 @@
+---
+# Node from NodeSource, pinned to one major by the repo URL: Debian ships an older Node than
+# @anthropic-ai/claude-code needs. unattended-upgrades follows the repo (base role, site pattern),
+# so patch releases arrive nightly; a major bump is an edit here.
+nodejs_major: 24
+
+# npm dist-tag the nightly updater follows: latest or stable.
+claude_code_channel: latest
+
+# One entry per agent: an unprivileged user running a Claude Code Remote Control server, reachable
+# from the Claude app on your phone. Each gets its own unit (claude-remote-control-<name>), its own
+# claude.ai login and its own workspace. The user is in no extra group (no sudo, no docker): that
+# is the isolation boundary, so never widen it.
+claude_agents:
+  - name: agent                     # unit name suffix, and the name claude-login takes
+    user: agent
+    workspace: /home/agent/workspace
+    # A private repo the agent owns end to end (commits and pushes through a deploy key).
+    # Empty: a plain directory, no deploy key, no autosave.
+    workspace_repo: ""
+    session_name: homelab-agent     # the name shown on the device card in the Claude app
+    capacity: 3                     # concurrent sessions
+    spawn: same-dir                 # same-dir | worktree
+    memory_max: 1G
+    login_required: true            # a missing login is a problem (red mail), not a note
+    git_name: "Homelab agent (Claude Code)"
+    git_email: "agent@users.noreply.github.com"
+
+# Managed settings (/etc/claude-code/managed-settings.json) apply to every Claude Code process on
+# the host and no session can override them.
+claude_managed_env:
+  MAX_MCP_OUTPUT_TOKENS: "40000"
+# Permission deny rules, e.g. "Edit(//home/agent/workspace/records/**)". Edit rules cover Write too.
+claude_managed_deny: []
+
+# The secret guard's site config: patterns for your own services' secrets, on top of its defaults
+# (vault password, .env, msmtprc, rclone.conf, Claude logins, container env). [[regex, why], ...]
+secret_guard_extra_paths: []
+# The Ansible vault file the guard keeps agents from rewriting (it is ciphertext).
+secret_guard_vault_file: 'secrets\.yml'
+
+# healthchecks.io ping URL for the nightly updater (period 1 day, grace 3 h); empty = mail only.
+healthchecks_claude_update_url: ""

@@ -1,0 +1,8 @@
+[Unit]
+Description=host-notify: queued alerts, restart-loop watch, healthchecks.io poll and heartbeat
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/host-notify flush
+ExecStart=/usr/local/sbin/host-notify hc-poll

@@ -1,0 +1,50 @@
+---
+- name: Install unattended-upgrades
+  ansible.builtin.apt:
+    name: [unattended-upgrades, apt-listchanges]
+    state: present
+
+# Origins-Pattern matches on the CODENAME (codename=), never the archive (a=). The stock
+# `Allowed-Origins { "${distro_id}:${distro_codename}" }` is shorthand for `o=Debian,a=<codename>`,
+# but a host whose archive is named `stable` (a=stable, n=trixie) matches nothing: the nightly run
+# exits 0, logs "No packages found that can be upgraded unattended", and security fixes pile up for
+# weeks. Check with `apt-cache policy` before editing; do not match on a=.
+#
+# MailReport is "only-on-error": a mail on every change becomes daily noise and stops being read.
+# Aliveness comes from the watchdog below, which catches the silent failure above (a run that
+# succeeds while installing nothing); "on-change" never could.
+- name: Configure unattended-upgrades
+  ansible.builtin.template:
+    src: 50unattended-upgrades.j2
+    dest: /etc/apt/apt.conf.d/50unattended-upgrades
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Enable periodic auto-upgrades
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+
+- name: Install the unattended-upgrades watchdog
+  ansible.builtin.template:
+    src: unattended-upgrades-check.sh.j2
+    dest: /usr/local/sbin/unattended-upgrades-check.sh
+    owner: root
+    group: root
+    mode: "0755"
+
+# After the apt-daily-upgrade window (randomised within about an hour after 06:00), so it grades
+# the night that has just happened.
+- name: Run the watchdog daily
+  ansible.builtin.cron:
+    name: "unattended-upgrades watchdog"
+    hour: "8"
+    minute: "0"
+    user: root
+    job: "/usr/local/sbin/unattended-upgrades-check.sh"

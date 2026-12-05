@@ -1,0 +1,168 @@
+#!/bin/bash
+# claude-login: renew an agent's claude.ai login without a terminal on the host, in two steps, so an
+# admin session in the Claude app on a phone can drive it. The standard fix when the nightly
+# claude-code-update mail says a refresh token expires (about every 30 days) or has died.
+#
+#   sudo claude-login [-a <agent>] start                          print the sign-in URL
+#     open it, sign in with the agent's claude.ai account, copy the code shown
+#   printf '%s\n' '<code>' | sudo claude-login [-a <agent>] code  finish, restart the unit
+#   sudo claude-login [-a <agent>] status                         login, token days, unit
+#   sudo claude-login [-a <agent>] cancel                         drop a pending login
+#
+# <agent> is a name from /etc/claude-agents/agents (agent_host role); the default is the first.
+# The unit is not restarted when this runs inside it (an agent renewing its own login), because
+# that would end the session running the command; the server reads the new login on its next refresh.
+#
+# How: `start` runs `claude auth login` as the agent user in the background, stdin on a FIFO held
+# open read-write so it never sees EOF, stdout in a root-only log under /run. It prints the URL and
+# waits for the code; `code` writes it into the FIFO. The code is single-use and bound to that
+# process's PKCE verifier, so its copy in a chat transcript is worthless once consumed. It is read
+# from stdin, not argv, so it never lands in sudo's log. Tokens are never printed: status reads only
+# the expiry timestamps.
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# generous: the URL and the code travel through a phone chat
+TIMEOUT=60m
+AGENTS=/etc/claude-agents/agents
+
+die() { echo "claude-login: $*" >&2; exit 1; }
+usage() { sed -n '6,10p' "$0" | sed 's/^# //'; exit 2; }
+
+[ "$(id -u)" -eq 0 ] || die "run with sudo"
+
+NAME=""
+if [ "${1:-}" = -a ]; then NAME="${2:-}"; shift 2 || usage; fi
+read -r NAME TARGET UNIT _ < <(awk -v n="$NAME" '$1 !~ /^#/ && NF && (n == "" || $1 == n) {print; exit}' "$AGENTS") \
+  || die "unknown agent '${NAME}' (see $AGENTS)"
+HOME_=$(getent passwd "$TARGET" | cut -d: -f6)
+CLAUDE=$HOME_/.npm-global/bin/claude
+STATE=/run/claude-login/$NAME
+FIFO=$STATE/code.fifo
+LOG=$STATE/login.log
+PIDF=$STATE/pid
+EXITF=$STATE/exit
+
+# claude runs in a scope of its own: started from a small service (a control page, say) it would
+# otherwise stay in that service's cgroup and its memory limit. The fixed scope name lets cancel stop
+# it whole.
+SCOPE_RUN=(systemd-run --quiet --collect --scope -p MemoryMax=768M -p MemorySwapMax=256M)
+SCOPE=claude-login-$NAME
+
+as_user() {
+  (cd "$HOME_" && runuser -u "$TARGET" -- env -i HOME="$HOME_" USER="$TARGET" LOGNAME="$TARGET" \
+    PATH="$HOME_/.npm-global/bin:/usr/local/bin:/usr/bin:/bin" DISABLE_AUTOUPDATER=1 BROWSER=/bin/true "$@")
+}
+
+pending_pid() {
+  local pid
+  pid=$(cat "$PIDF" 2>/dev/null) || return 1
+  kill -0 "$pid" 2>/dev/null && echo "$pid"
+}
+
+cancel() {
+  local pid
+  systemctl stop "$SCOPE.scope" 2>/dev/null || true
+  if pid=$(pending_pid); then kill -- "-$pid" 2>/dev/null || true; fi
+  rm -rf "$STATE"
+}
+
+status() {
+  echo "agent: $NAME (user $TARGET)"
+  as_user "$CLAUDE" auth status --text 2>&1 | grep -v -i -E 'token|key' || true
+  local cred=$HOME_/.claude/.credentials.json
+  if [ -f "$cred" ]; then
+    python3 -I - "$cred" <<'EOF'
+import json, sys, time
+o = json.load(open(sys.argv[1])).get("claudeAiOauth", {})
+now = time.time()
+for name, key in (("access token", "expiresAt"), ("refresh token", "refreshTokenExpiresAt")):
+    ms = int(o.get(key) or 0)
+    if not ms:
+        print(f"{name}: expiry not recorded (0)")
+        continue
+    h = int((ms / 1000 - now) // 3600)
+    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(ms / 1000))
+    print(f"{name}: {when} ({h // 24}d {h % 24}h left)" if h >= 0 else f"{name}: EXPIRED {when}")
+EOF
+  else
+    echo "no credentials file ($cred)"
+  fi
+  echo "unit $UNIT: $(systemctl is-active "$UNIT" 2>/dev/null || true)"
+}
+
+start() {
+  cancel
+  mkdir -p -m 0700 /run/claude-login
+  mkdir -m 0700 "$STATE"
+  mkfifo -m 0600 "$FIFO"
+  # setsid: own process group, so cancel can kill claude with its wrapper
+  setsid "${SCOPE_RUN[@]}" --unit="$SCOPE" bash -c '
+    exec 3<>"$1"; shift
+    rc=0; timeout '"$TIMEOUT"' "$@" <&3 || rc=$?
+    echo "$rc" > "'"$EXITF"'"
+  ' _ "$FIFO" runuser -u "$TARGET" -- env -i HOME="$HOME_" USER="$TARGET" LOGNAME="$TARGET" \
+      PATH="$HOME_/.npm-global/bin:/usr/local/bin:/usr/bin:/bin" DISABLE_AUTOUPDATER=1 \
+      BROWSER=/bin/true "$CLAUDE" auth login --claudeai \
+      >"$LOG" 2>&1 </dev/null &
+  echo $! > "$PIDF"
+  local url="" i
+  for i in $(seq 60); do
+    url=$(grep -o -m1 -E 'https://[^ ]*oauth/authorize[^ ]*' "$LOG" || true)
+    [ -n "$url" ] && break
+    [ -f "$EXITF" ] && break
+    sleep 0.5
+  done
+  if [ -z "$url" ]; then
+    echo "no sign-in URL appeared; claude printed:" >&2
+    cat "$LOG" >&2
+    cancel
+    exit 1
+  fi
+  echo "Open this URL, sign in with the agent's claude.ai account, and copy the code it shows:"
+  echo
+  echo "$url"
+  echo
+  echo "Then: printf '%s\\n' '<code>' | sudo claude-login -a $NAME code"
+  echo "(the login waits $TIMEOUT)"
+}
+
+code() {
+  if ! pending_pid >/dev/null; then
+    [ "$(cat "$EXITF" 2>/dev/null)" = 124 ] && die "the pending login timed out after $TIMEOUT; that code is void, start again"
+    die "no login pending: run 'sudo claude-login -a $NAME start' first"
+  fi
+  local c
+  IFS= read -r c || die "no code on stdin"
+  c=${c//[[:space:]]/}
+  [[ "$c" =~ ^[A-Za-z0-9_#.~-]+$ ]] || die "that does not look like a login code"
+  printf '%s\n' "$c" > "$FIFO"
+  local i
+  for i in $(seq 120); do
+    [ -f "$EXITF" ] && break
+    sleep 0.5
+  done
+  [ -f "$EXITF" ] || { cancel; die "claude did not finish within 60s; start again"; }
+  local rc
+  rc=$(cat "$EXITF")
+  # everything after the prompt, without the URL line
+  grep -v -E 'oauth/authorize|Opening browser' "$LOG" | sed 's/^Paste code here if prompted > *//' | sed '/^$/d' || true
+  rm -rf "$STATE"
+  [ "$rc" -eq 0 ] || die "login failed (exit $rc); start again"
+  if grep -q "/$UNIT.service" /proc/$$/cgroup; then
+    echo "not restarting $UNIT: this session runs under it; the server reads the new login on its next refresh"
+  else
+    systemctl restart "$UNIT"
+    sleep 10
+  fi
+  echo
+  status
+}
+
+case "${1:-}" in
+  start) start ;;
+  code) code ;;
+  status) status ;;
+  cancel) cancel; echo "cancelled" ;;
+  *) usage ;;
+esac

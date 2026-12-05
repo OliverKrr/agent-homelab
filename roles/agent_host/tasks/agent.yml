@@ -1,0 +1,160 @@
+---
+# One agent (loop_var: agent). Its workspace is either a plain directory or a clone of a private repo
+# the agent owns end to end: it commits and pushes through a repo-scoped deploy key, which, unlike a
+# personal token, can touch nothing else.
+
+- name: "{{ agent.name }}: workspace directory"
+  ansible.builtin.file:
+    path: "{{ agent.workspace }}"
+    state: directory
+    owner: "{{ agent.user }}"
+    group: "{{ agent.user }}"
+    mode: "0755"
+  when: agent.workspace_repo | default('') | length == 0
+
+- name: "{{ agent.name }}: git identity"
+  community.general.git_config:
+    name: "{{ item.name }}"
+    value: "{{ item.value }}"
+    scope: global
+  become: true
+  become_user: "{{ agent.user }}"
+  loop:
+    - { name: user.name, value: "{{ agent.git_name | default('Claude Code agent') }}" }
+    - { name: user.email, value: "{{ agent.git_email | default(agent.user + '@localhost') }}" }
+    - { name: init.defaultBranch, value: main }
+  when: not ansible_check_mode
+
+- name: "{{ agent.name }}: workspace repo"
+  when: agent.workspace_repo | default('') | length > 0
+  block:
+    - name: "{{ agent.name }}: ~/.ssh"
+      ansible.builtin.file:
+        path: "/home/{{ agent.user }}/.ssh"
+        state: directory
+        owner: "{{ agent.user }}"
+        group: "{{ agent.user }}"
+        mode: "0700"
+
+    - name: "{{ agent.name }}: deploy key"
+      ansible.builtin.command:
+        cmd: ssh-keygen -t ed25519 -N "" -C "{{ agent.user }}@{{ inventory_hostname }}" -f /home/{{ agent.user }}/.ssh/id_ed25519
+        creates: "/home/{{ agent.user }}/.ssh/id_ed25519"
+      become: true
+      become_user: "{{ agent.user }}"
+      when: not ansible_check_mode
+
+    # rc != 0 on a fresh host until the deploy key below is registered with the repo.
+    - name: "{{ agent.name }}: can the key reach the workspace repo?"
+      ansible.builtin.command:
+        cmd: git ls-remote {{ agent.workspace_repo }} HEAD  # noqa: command-instead-of-module (a read-only probe)
+      environment:
+        GIT_SSH_COMMAND: "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new"
+      become: true
+      become_user: "{{ agent.user }}"
+      register: workspace_remote
+      failed_when: false
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: "{{ agent.name }}: read the deploy key to register"
+      ansible.builtin.command:
+        cmd: cat /home/{{ agent.user }}/.ssh/id_ed25519.pub
+      register: agent_pubkey
+      changed_when: false
+      when: not ansible_check_mode and workspace_remote.rc != 0
+
+    - name: "{{ agent.name }}: deploy key registration needed"
+      ansible.builtin.debug:
+        msg: >-
+          The workspace repo is not reachable with {{ agent.user }}'s key. Add this as a deploy key
+          WITH write access to {{ agent.workspace_repo }} (e.g. `gh repo deploy-key add - --allow-write`),
+          then re-run: {{ agent_pubkey.stdout | default('(key not readable)') }}
+      when: not ansible_check_mode and workspace_remote.rc != 0
+
+    - name: "{{ agent.name }}: clone the workspace (first provision only; the agent manages it after)"
+      ansible.builtin.git:
+        repo: "{{ agent.workspace_repo }}"
+        dest: "{{ agent.workspace }}"
+        version: main
+        update: false
+        accept_newhostkey: true
+      become: true
+      become_user: "{{ agent.user }}"
+      when: not ansible_check_mode and workspace_remote.rc == 0
+
+    # Safety net only: sessions push their own work; this catches what a dead session left behind.
+    # Quiet by design: a transient failure retries in 30 min.
+    - name: "{{ agent.name }}: autosave leftover workspace changes"
+      ansible.builtin.cron:
+        name: "claude workspace autosave {{ agent.name }}"
+        minute: "*/30"
+        user: "{{ agent.user }}"
+        job: "/usr/local/bin/claude-workspace-autosave {{ agent.workspace }} >/dev/null 2>&1"
+        state: "{{ 'present' if agent.autosave | default(true) else 'absent' }}"
+
+- name: "{{ agent.name }}: Remote Control unit"
+  ansible.builtin.template:
+    src: claude-remote-control.service.j2
+    dest: "/etc/systemd/system/claude-remote-control-{{ agent.name }}.service"
+    owner: root
+    group: root
+    mode: "0644"
+  register: agent_unit
+
+# The servers redraw a status block every second on stdout; journald would pass millions of lines a
+# day to syslog, session titles included. Drop only the redraw; errors such as "must be logged in"
+# or "Workspace not trusted", which the updater reads from the journal, still pass.
+- name: "{{ agent.name }}: log filter drop-in directory"
+  ansible.builtin.file:
+    path: "/etc/systemd/system/claude-remote-control-{{ agent.name }}.service.d"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: "{{ agent.name }}: filter the status redraw out of the journal"
+  ansible.builtin.copy:
+    src: log-filter.conf
+    dest: "/etc/systemd/system/claude-remote-control-{{ agent.name }}.service.d/log-filter.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  register: agent_filter
+
+# Enabled always; the unit's ExecCondition skips it until the first login exists.
+- name: "{{ agent.name }}: enable the unit"
+  ansible.builtin.systemd_service:
+    name: "claude-remote-control-{{ agent.name }}"
+    enabled: true
+    daemon_reload: true
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: "{{ agent.name }}: is the claude.ai login there?"
+  ansible.builtin.stat:
+    path: "/home/{{ agent.user }}/.claude/.credentials.json"
+  register: agent_credentials
+
+# A restart ends open sessions, so a changed unit restarts only when nothing runs under it; else the
+# change waits for the nightly updater's restart.
+- name: "{{ agent.name }}: start, or restart onto a changed unit when idle"
+  ansible.builtin.shell: |
+    unit=claude-remote-control-{{ agent.name }}
+    if ! systemctl is-active --quiet "$unit"; then systemctl start "$unit"; echo started; exit 0; fi
+    {% if agent_unit.changed or agent_filter.changed %}
+    pid=$(systemctl show "$unit" -p MainPID --value)
+    if [ "$(pgrep -c -P "$pid" || true)" -eq 0 ]; then systemctl restart "$unit"; echo restarted
+    else echo "busy: the change applies at the next restart"; fi
+    {% endif %}
+  register: agent_start
+  changed_when: "'started' in agent_start.stdout or 'restarted' in agent_start.stdout"
+  when: agent_credentials.stat.exists and not ansible_check_mode
+
+- name: "{{ agent.name }}: waiting for the one-time login"
+  ansible.builtin.debug:
+    msg: >-
+      claude-remote-control-{{ agent.name }} is installed and enabled but waits for the one-time login:
+      sudo -iu {{ agent.user }}; cd {{ agent.workspace }} && claude; /login, accept the trust dialog, exit;
+      claude remote-control --name {{ agent.session_name }} --spawn {{ agent.spawn | default('same-dir') }},
+      answer the consent with y, Ctrl+C once connected; exit; sudo systemctl start claude-remote-control-{{ agent.name }}.
+  when: not agent_credentials.stat.exists

@@ -1,0 +1,46 @@
+# {{ ansible_managed }}
+#
+# Claude Code Remote Control server for the agent "{{ agent.name }}", running as the unprivileged user
+# {{ agent.user }}. The Claude app (same claude.ai account as this login) opens sessions on this host
+# through Anthropic's outbound-HTTPS relay: no inbound port. Isolation is unix permissions: the user
+# has no sudo and no docker group, so sessions cannot read the root-owned secrets of the host and
+# cannot leak them into the transcript Anthropic stores while a device is connected.
+
+[Unit]
+Description=Claude Code Remote Control server ({{ agent.name }})
+Documentation=https://code.claude.com/docs/en/remote-control
+After=network-online.target
+Wants=network-online.target
+# Belongs in [Unit]: under [Service] systemd ignores it ("Unknown key") and the default start
+# limit applies, which ends the retries below after a network outage.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User={{ agent.user }}
+Group={{ agent.user }}
+WorkingDirectory={{ agent.workspace }}
+Environment=HOME=/home/{{ agent.user }}
+Environment=PATH=/home/{{ agent.user }}/.npm-global/bin:/usr/local/bin:/usr/bin:/bin
+# The nightly claude-code-update.sh updates the CLI, never the CLI itself. This does NOT disable
+# Remote Control; these do, so keep them unset: DISABLE_TELEMETRY, DO_NOT_TRACK,
+# DISABLE_GROWTHBOOK, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC.
+Environment=DISABLE_AUTOUPDATER=1
+# Skipped, not failed, until the one-time interactive login exists.
+ExecCondition=/usr/bin/test -s /home/{{ agent.user }}/.claude/.credentials.json
+# --spawn is explicit: without it the CLI asks interactively and exits cleanly under systemd (no TTY),
+# which looks like a silent no-op. The first-run "Enable Remote Control?" consent is answered once
+# interactively for the same reason.
+ExecStart=/home/{{ agent.user }}/.npm-global/bin/claude remote-control --name {{ agent.session_name }} --capacity {{ agent.capacity | default(3) }} --spawn {{ agent.spawn | default('same-dir') }}
+# Server mode exits after ~10 min offline; retry forever, gently.
+Restart=always
+RestartSec=60
+# Bound the CLI like a container (needs the memory cgroup controller; see the raspberry_pi role).
+MemoryMax={{ agent.memory_max | default('1G') }}
+# Deliberately NO NoNewPrivileges: it strips setgid from /usr/bin/crontab and silently breaks the
+# sessions' own crontab (the failure looks like a spool permission error). Do not add the user to
+# the crontab group instead: group write on the spool dir lets anyone create crontabs/root, which
+# cron runs as root. The setgid binary is the safe path: it validates the invoking user.
+
+[Install]
+WantedBy=multi-user.target

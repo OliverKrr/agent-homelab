@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# claude-workspace-autosave <workspace>: safety net for an agent's workspace repo (cron, every 30 min).
+#
+# Sessions commit and push their own work; this catches what a dead or interrupted session left
+# behind. --no-verify is deliberate: the safety net must never be blocked by a failing pre-commit
+# hook; the next live session builds on top of the autosave commit.
+set -euo pipefail
+cd "${1:?usage: claude-workspace-autosave <workspace>}"
+branch=${2:-main}
+git add -A
+if ! git diff --cached --quiet; then
+  git commit -q --no-verify -m "autosave: uncommitted session work ($(date -u +%FT%TZ))"
+fi
+# Sessions in worktrees push straight to origin, so this checkout can be behind or diverged.
+# Integrate before pushing: autosaves rebase on top; a conflicted rebase aborts and leaves the merge
+# to a live session (retried next tick). Without this the push wedges after the first such merge.
+git fetch -q origin
+if ! git rebase -q "origin/$branch" >/dev/null 2>&1; then
+  git rebase --abort >/dev/null 2>&1 || true
+  exit 0
+fi
+if [ "$(git rev-list --count "origin/$branch..HEAD")" -gt 0 ]; then
+  git push -q origin "HEAD:$branch"
+fi

@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v6
+      - name: yamllint
+        run: uvx yamllint --strict .
+      - name: ansible-lint
+        run: |
+          uvx --from ansible-core ansible-galaxy collection install -r requirements.yml -p .ansible/collections
+          uvx --with ansible-core ansible-lint
+      - name: Secret guard tests
+        run: uv run --python 3.12 python -m unittest discover -s tests -v
+      - name: Shell scripts parse
+        run: |
+          for f in roles/*/files/*.sh roles/agent_host/files/claude-login roles/agent_host/files/claude-workspace-autosave; do
+            bash -n "$f"
+          done
+      - name: gitleaks (full history)
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner

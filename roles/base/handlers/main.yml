@@ -1,0 +1,11 @@
+---
+- name: Restart ssh
+  ansible.builtin.systemd_service:
+    name: ssh
+    state: restarted
+
+- name: Restart docker-swapcap
+  ansible.builtin.systemd_service:
+    name: docker-swapcap
+    state: restarted
+    daemon_reload: true

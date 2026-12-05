@@ -1,0 +1,14 @@
+// {{ ansible_managed }}
+Unattended-Upgrade::Origins-Pattern {
+  "origin=Debian,codename=${distro_codename},label=Debian";
+  "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+  "origin=Debian,codename=${distro_codename}-updates,label=Debian";
+{% for o in unattended_extra_origins %}
+  "{{ o }}";
+{% endfor %}
+};
+Unattended-Upgrade::Remove-Unused-Dependencies "true";
+Unattended-Upgrade::Automatic-Reboot "{{ unattended_reboot | lower }}";
+Unattended-Upgrade::Automatic-Reboot-Time "{{ unattended_reboot_time }}";
+Unattended-Upgrade::Mail "{{ alert_email_to }}";
+Unattended-Upgrade::MailReport "only-on-error";

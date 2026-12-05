@@ -1,0 +1,23 @@
+---
+# Where alerts go, and the SMTP relay that sends them. smtp_password lives in secrets.yml.
+# Any relay with SMTP submission works; for Gmail use smtp.gmail.com and an app password.
+alert_email_to: ""
+smtp_host: ""
+smtp_port: 587
+smtp_user: ""
+smtp_from: ""
+
+# The timezone mails are written in, and an optional file that holds the reader's current
+# timezone (an agent can keep it up to date while you travel); the digest follows that file.
+notify_home_tz: "UTC"
+notify_tz_file: ""
+notify_digest_hour: 7
+# systemd units checked for restart loops every 5 minutes (fnmatch patterns).
+notify_watch_units: ["claude-remote-control*.service"]
+# healthchecks.io check name -> host-notify key, for jobs that report both ways (one incident, one mail).
+notify_hc_alias:
+  "unattended-upgrades watchdog": unattended-upgrades
+  "claude-code update": claude-update
+notify_heartbeat_check: "host-heartbeat"
+# Who an alert tells you to ask when something needs a look.
+notify_admin_hint: "your admin agent"

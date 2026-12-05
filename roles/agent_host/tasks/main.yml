@@ -1,0 +1,29 @@
+---
+# agent_host: Claude Code Remote Control servers as systemd units, one per unprivileged user, so the
+# Claude app on your phone opens sessions on this always-on host. Outbound HTTPS only, no open port.
+#
+# First login per agent (interactive; the workspace trust dialog and the Remote Control consent
+# cannot be automated), once after the first deploy:
+#   sudo -iu <user>
+#   cd <workspace> && claude          /login, accept the trust dialog, exit
+#   claude remote-control --name <session_name> --spawn same-dir
+#                                     answer "Enable Remote Control?" with y, wait for
+#                                     "Connected", Ctrl+C (the unit cannot answer prompts)
+#   exit; sudo systemctl start claude-remote-control-<name>
+# Renewing a login later (every ~30 days) needs no terminal: `sudo claude-login -a <name> start`.
+
+- name: Node.js and the agent users
+  ansible.builtin.import_tasks: node.yml
+
+- name: Managed settings and the secret guard
+  ansible.builtin.import_tasks: settings.yml
+
+- name: Updater and login helper
+  ansible.builtin.import_tasks: tools.yml
+
+- name: Per-agent workspace and Remote Control unit
+  ansible.builtin.include_tasks: agent.yml
+  loop: "{{ claude_agents }}"
+  loop_control:
+    loop_var: agent
+    label: "{{ agent.name }}"

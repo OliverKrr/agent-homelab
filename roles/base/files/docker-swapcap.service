@@ -1,0 +1,13 @@
+# Keeps the containers' memswap_limit enforced; see /usr/local/sbin/docker-swapcap.sh.
+[Unit]
+Description=Pin Docker containers' swap limits and reclaim protection onto their systemd scopes
+After=docker.service
+BindsTo=docker.service
+
+[Service]
+ExecStart=/usr/local/sbin/docker-swapcap.sh
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=docker.service

@@ -1,0 +1,113 @@
+---
+# earlyoom: end the biggest process before memory runs out, instead of the host swapping until
+# nothing answers. Without it a small host under memory pressure can go unreachable for hours (SSH,
+# VPN and every agent gone) while systemd keeps feeding the hardware watchdog, so no reboot comes.
+# It prefers the processes that grow (Claude, Chromium) and avoids the databases, Docker and the
+# ways in.
+- name: Install earlyoom
+  ansible.builtin.apt:
+    name: earlyoom
+    state: present
+
+- name: Configure earlyoom
+  ansible.builtin.copy:
+    dest: /etc/default/earlyoom
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by agent-homelab (Ansible)
+      EARLYOOM_ARGS="{{ earlyoom_args }} --prefer '^({{ earlyoom_prefer | join('|') }})$' --avoid '^({{ earlyoom_avoid | join('|') }})$'"
+  register: earlyoom_conf
+
+- name: Run earlyoom (restarted when its settings change)
+  ansible.builtin.systemd_service:
+    name: earlyoom
+    enabled: true
+    state: "{{ 'restarted' if earlyoom_conf.changed else 'started' }}"
+  ignore_errors: "{{ ansible_check_mode }}"
+
+# earlyoom runs sandboxed and cannot send mail; this unit follows its journal and mails each kill.
+- name: Install the earlyoom kill mailer
+  ansible.builtin.copy:
+    src: earlyoom-mail.sh
+    dest: /usr/local/sbin/earlyoom-mail.sh
+    owner: root
+    group: root
+    mode: "0755"
+  register: earlyoom_mail_script
+
+- name: Install the earlyoom kill mailer unit
+  ansible.builtin.copy:
+    src: earlyoom-mail.service
+    dest: /etc/systemd/system/earlyoom-mail.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: earlyoom_mail_unit
+
+- name: Run the earlyoom kill mailer
+  ansible.builtin.systemd_service:
+    name: earlyoom-mail
+    enabled: true
+    daemon_reload: true
+    state: "{{ 'restarted' if (earlyoom_mail_script.changed or earlyoom_mail_unit.changed) else 'started' }}"
+  ignore_errors: "{{ ansible_check_mode }}"
+
+# A container's memswap_limit decays to unlimited minutes after it starts: runc writes
+# memory.swap.max but leaves the systemd scope at MemorySwapMax=infinity, and systemd rewrites every
+# sibling scope from its unit properties whenever a unit starts in system.slice. The watcher copies
+# the limit onto the unit, and sets MemoryLow on the containers in container_memory_low_mb.
+- name: Install the container swap-limit watcher
+  ansible.builtin.template:
+    src: docker-swapcap.sh.j2
+    dest: /usr/local/sbin/docker-swapcap.sh
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Restart docker-swapcap
+  when: base_docker
+
+- name: Install the docker-swapcap unit
+  ansible.builtin.copy:
+    src: docker-swapcap.service
+    dest: /etc/systemd/system/docker-swapcap.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart docker-swapcap
+  when: base_docker
+
+# A container's memory.low only counts up to its parent's, so system.slice carries the sum.
+- name: Create the system.slice drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/system.slice.d
+    state: directory
+    mode: "0755"
+  when: base_docker
+
+- name: Give system.slice the containers' reclaim protection
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/system.slice.d/docker-memory-low.conf
+    mode: "0644"
+    content: |
+      # Managed by agent-homelab (Ansible): the sum of container_memory_low_mb; see /usr/local/sbin/docker-swapcap.sh.
+      [Slice]
+      MemoryLow={{ container_memory_low_mb.values() | sum }}M
+  register: system_slice_low
+  when: base_docker
+
+# daemon-reload does not re-realize a running slice; set-property does.
+- name: Apply system.slice reclaim protection now
+  ansible.builtin.command: systemctl set-property --runtime system.slice MemoryLow={{ container_memory_low_mb.values() | sum }}M
+  when: base_docker and system_slice_low.changed
+  changed_when: true
+
+- name: Enable and start docker-swapcap
+  ansible.builtin.systemd_service:
+    name: docker-swapcap
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: base_docker
+  ignore_errors: "{{ ansible_check_mode }}"

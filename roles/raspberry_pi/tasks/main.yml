@@ -1,0 +1,51 @@
+---
+# raspberry_pi: kernel flags Raspberry Pi OS needs for a container and agent host. Optional; skip it on
+# any other machine. Neither change reboots: cmdline.txt is boot-critical on a headless host, so
+# both land at the next planned reboot (unattended-upgrades reboots nightly when a kernel needs it).
+
+# Raspberry Pi ships `cgroup_disable=memory` inside the device tree's /chosen/bootargs (check with
+# `fdtget /boot/firmware/bcm2711-rpi-4-b.dtb /chosen bootargs`), not in cmdline.txt, which is why
+# it seems to come from nowhere. Without the memory controller, `docker info` warns "No memory limit
+# support" and every `mem_limit` in a compose file is silently dropped (`docker inspect` shows
+# Memory=0), so one runaway container can take the whole host into swap.
+#
+# Appending to cmdline.txt is the real fix: the firmware puts the device-tree bootargs first and
+# cmdline.txt last, and the last cgroup_enable/cgroup_disable wins (raspberrypi/linux PR #6524
+# re-introduced `cgroup_enable=` for exactly this). The older `cgroup_memory=` is gone from 6.12
+# kernels; do not add it without checking the running kernel implements it. Editing the device tree
+# instead is wrong: kernel upgrades overwrite it.
+#
+# The backup is hand-rolled because `backup: true` fails here: /boot/firmware is vfat, and
+# Ansible's backup name holds ':' and '@', which FAT rejects. It fails before writing, so the file
+# survives, but the change never applies either. `creates:` keeps the pristine copy.
+- name: Back up the kernel cmdline once (vfat-safe file name)
+  ansible.builtin.command:
+    cmd: cp {{ raspberry_pi_cmdline }} {{ raspberry_pi_cmdline | regex_replace('\.txt$', '.bak') }}
+    creates: "{{ raspberry_pi_cmdline | regex_replace('\\.txt$', '.bak') }}"
+
+- name: Enable the kernel memory cgroup controller (container mem_limits)
+  ansible.builtin.lineinfile:
+    path: "{{ raspberry_pi_cmdline }}"
+    # No match once the flag is present: idempotent, and a non-matching regexp with backrefs leaves
+    # the file untouched instead of appending a second line.
+    regexp: '^(?!.*cgroup_enable=memory)(.+)$'
+    line: '\1 cgroup_enable=memory'
+    backrefs: true
+  register: cgroup_cmdline
+
+# Pressure stall information (/proc/pressure) is compiled in but off by default on Raspberry Pi OS;
+# psi=1 turns it on at a negligible cost, so a memory stall can be measured instead of guessed.
+- name: Enable pressure stall information (psi=1)
+  ansible.builtin.lineinfile:
+    path: "{{ raspberry_pi_cmdline }}"
+    regexp: '^(?!.*psi=1)(.+)$'
+    line: '\1 psi=1'
+    backrefs: true
+  register: psi_cmdline
+
+- name: Report that the kernel flags need a reboot
+  ansible.builtin.debug:
+    msg: >-
+      {{ raspberry_pi_cmdline }} changed; the flags apply after the next reboot. Verify then with
+      `grep memory /sys/fs/cgroup/cgroup.controllers` and `cat /proc/pressure/memory`.
+  when: cgroup_cmdline.changed or psi_cmdline.changed

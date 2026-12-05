@@ -1,0 +1,8 @@
+inventory.ini
+group_vars/all.yml
+secrets.yml
+.vaultpw
+.ansible/
+__pycache__/
+*.retry
+.venv/

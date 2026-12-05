@@ -1,0 +1,51 @@
+#!/bin/bash
+# {{ ansible_managed }}
+#
+# Keeps each container's swap limit (compose `memswap_limit`) enforced.
+#
+# Why this exists: with the systemd cgroup driver, runc writes the swap limit
+# straight into the scope's memory.swap.max but does not record it on the
+# systemd unit, which keeps MemorySwapMax=infinity. Whenever systemd re-realizes
+# the cgroups of system.slice (any unit starting there does it: a timer, a cron
+# service, another container) it rewrites every sibling scope from its unit
+# properties, and memory.swap.max goes back to `max`: minutes after a start the
+# cap is gone, and the containers page under host memory pressure.
+#
+# Fix: copy the limit onto the unit (`systemctl set-property --runtime`), so
+# systemd itself writes it on every re-realization. Runs once over all running
+# containers, then on every container start.
+#
+# It also sets MemoryLow (reclaim protection) on the serving containers listed
+# in `container_memory_low_mb` (base role), the same way. A container that
+# cannot swap still loses its code pages under host pressure: agent sessions and
+# browsers push the host into swap, and the containers re-read their code from
+# disk until their health checks time out.
+# system.slice carries the sum (docker-memory-low.conf), since a child's
+# memory.low only counts up to its parent's.
+set -u
+
+declare -A LOW_MB=({% for name, mb in container_memory_low_mb.items() %}[{{ name }}]={{ mb }} {% endfor %})
+
+apply() {
+  local id=$1 mem swap name want unit low
+  read -r mem swap name < <(docker inspect -f '{% raw %}{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}} {{.Name}}{% endraw %}' "$id" 2>/dev/null) || return 0
+  name=${name#/}
+  unit="docker-$id.scope"
+  low=${LOW_MB[$name]:-}
+  if [ -n "$low" ] && [ "$(systemctl show "$unit" -p MemoryLow --value 2>/dev/null)" != "$((low * 1048576))" ]; then
+    systemctl set-property --runtime "$unit" MemoryLow="${low}M" && echo "set MemoryLow=${low}M on $name"
+  fi
+  # Only containers with a RAM limit and a finite swap limit (-1 / 0 = unlimited / unset).
+  [ "${mem:-0}" -gt 0 ] && [ "${swap:-0}" -gt 0 ] || return 0
+  want=$((swap - mem))
+  [ "$(systemctl show "$unit" -p MemorySwapMax --value 2>/dev/null)" = "$want" ] && return 0
+  if systemctl set-property --runtime "$unit" MemorySwapMax="$want"; then
+    echo "set MemorySwapMax=$want on $name"
+  fi
+}
+
+# Start the event stream from before the initial pass so no start is missed.
+since=$(date +%s)
+for id in $(docker ps -q --no-trunc); do apply "$id"; done
+docker events --since "$since" --filter type=container --filter event=start --format '{% raw %}{{.ID}}{% endraw %}' |
+  while read -r id; do apply "$id"; done

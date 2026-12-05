@@ -1,0 +1,81 @@
+---
+# notify: one mail path for every script on the host. msmtp sends; host-notify decides what is
+# worth a mail (traffic light, bundling, one reminder a day, a daily digest for info).
+
+- name: Install msmtp and mailx
+  ansible.builtin.apt:
+    name: [msmtp-mta, bsd-mailx, ca-certificates]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Assert the mail settings are provided
+  ansible.builtin.assert:
+    that:
+      - alert_email_to | length > 0
+      - smtp_host | length > 0
+      - smtp_user | length > 0
+      - smtp_password is defined
+    fail_msg: "Set alert_email_to, smtp_host and smtp_user in group_vars/all.yml and smtp_password in secrets.yml"
+
+- name: Write the msmtp config
+  ansible.builtin.template:
+    src: msmtprc.j2
+    dest: /etc/msmtprc
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Ensure the msmtp log exists
+  ansible.builtin.file:
+    path: /var/log/msmtp.log
+    state: touch
+    owner: root
+    group: adm
+    mode: "0640"
+    modification_time: preserve
+    access_time: preserve
+
+- name: Install host-notify
+  ansible.builtin.copy:
+    src: host-notify
+    dest: /usr/local/sbin/host-notify
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write /etc/host-notify.json
+  ansible.builtin.copy:
+    dest: /etc/host-notify.json
+    owner: root
+    group: root
+    mode: "0600"
+    content: "{{ {'to': alert_email_to, 'home_tz': notify_home_tz, 'tz_file': notify_tz_file,
+                 'digest_hour': notify_digest_hour, 'watch_units': notify_watch_units,
+                 'hc_alias': notify_hc_alias, 'heartbeat': notify_heartbeat_check,
+                 'admin_hint': notify_admin_hint} | to_nice_json }}\n"
+
+# digest: hourly, sends once at notify_digest_hour local time; hc: every 5 min, also flushes anything
+# a crashed run left queued.
+- name: Install the host-notify units and timers
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - host-notify-digest.service
+    - host-notify-digest.timer
+    - host-notify-hc.service
+    - host-notify-hc.timer
+  register: notify_units
+
+- name: Enable the host-notify timers
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+    daemon_reload: "{{ notify_units.changed }}"
+  loop: [host-notify-digest.timer, host-notify-hc.timer]
+  ignore_errors: "{{ ansible_check_mode }}"
