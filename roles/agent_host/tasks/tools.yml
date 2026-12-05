@@ -1,26 +1,39 @@
 ---
-# /etc/claude-agents/agents lists every agent for the updater and the login helper:
-# name user unit login_required
-- name: Ensure /etc/claude-agents
+# /etc/claude-agents/agents.d/* is the registry of every Remote Control server on the host, one file
+# per role that runs some (agent_host, agent_spaces). The updater, claude-login, claude-agent-prepare
+# and the memory reset read it. Columns:
+#   name user unit login(required|optional) workdir config_dir(- = ~/.claude) cdp_port(- = no browser)
+- name: Ensure /etc/claude-agents/agents.d
   ansible.builtin.file:
-    path: /etc/claude-agents
+    path: /etc/claude-agents/agents.d
     state: directory
     owner: root
     group: root
     mode: "0755"
 
-- name: Write the agent list
+- name: Register the agents
   ansible.builtin.copy:
-    dest: /etc/claude-agents/agents
+    dest: /etc/claude-agents/agents.d/agents
     owner: root
     group: root
     mode: "0644"
     content: |
-      # Managed by agent-homelab (Ansible)
-      # name user unit login_required
+      # Managed by agent-homelab (Ansible), agent_host role
+      # name user unit login workdir config_dir cdp_port
       {% for a in claude_agents %}
-      {{ a.name }} {{ a.user }} claude-remote-control-{{ a.name }} {{ 'required' if a.login_required | default(true) else 'optional' }}
+      {% set cdp = agent_browsers | default([]) | selectattr('name', 'equalto', a.browser | default(''))
+         | map(attribute='cdp_port') | first | default('-', true) %}
+      {% set login = 'required' if a.login_required | default(true) else 'optional' %}
+      {{ a.name }} {{ a.user }} claude-remote-control-{{ a.name }} {{ login }} {{ a.workspace }} - {{ cdp }}
       {% endfor %}
+
+- name: Install claude-agent-prepare (trust, consent, Playwright MCP per agent)
+  ansible.builtin.copy:
+    src: claude-agent-prepare
+    dest: /usr/local/sbin/claude-agent-prepare
+    owner: root
+    group: root
+    mode: "0755"
 
 - name: Install the nightly Claude Code updater
   ansible.builtin.template:

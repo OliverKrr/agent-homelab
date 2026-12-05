@@ -1,0 +1,179 @@
+#!/bin/bash
+# {{ ansible_managed }} (monitoring role)
+#
+# Gives memory back by restarting idle Claude Code Remote Control servers and closing idle agent
+# browsers, which only grow while they run. On a small host a server that held one session open
+# for days, plus two browsers past a gigabyte each, filled RAM and swap until the containers next
+# to them thrashed. The nightly updater restarts only servers with no session open, so it never
+# catches a session left open.
+#
+# A restart loses nothing of an idle session: Remote Control respawns every open session with
+# --resume at start, with fresh memory. "Idle" means no transcript write for IDLE_MIN minutes; a
+# running turn writes on every message, so a busy session is never cut off.
+#
+# Browsers start on demand (chromium-<name>-cdp.socket, agent_browser role) and are closed, not
+# restarted: by browser-idle once no client has sent a DevTools command and they used little CPU
+# for BROWSER_IDLE_MIN minutes (little CPU: a person may be signing in over VNC), and by
+# nightly/guard when every server driving them is idle. Playwright MCP reconnects through the
+# socket on its next call, which starts the browser again.
+#
+# Reads /etc/claude-agents/agents.d/* (name user unit login workdir config_dir cdp_port) and
+# /etc/claude-agents/browsers (name user cdp_port backend_port).
+#
+#   claude-memory-reset nightly       restart every idle server, close every idle browser (cron)
+#   claude-memory-reset guard         only under memory pressure: the same for the largest idle
+#                                     one, a report at most every 6 h (cron)
+#   claude-memory-reset browser-idle  close browsers unused for BROWSER_IDLE_MIN (cron)
+#   claude-memory-reset status        show size and idleness, change nothing
+set -u
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+MODE=${1:-status}
+IDLE_MIN={{ memory_reset_idle_min }}
+LOG=/var/log/claude-memory-reset.log
+STATE=/var/lib/claude-memory-reset
+BROWSERS=/etc/claude-agents/browsers
+GUARD_AVAIL_PCT={{ memory_reset_guard_avail_pct }}
+GUARD_SWAP_PCT={{ memory_reset_guard_swap_pct }}
+MAIL_EVERY=21600
+BROWSER_IDLE_MIN={{ browser_idle_close_min }}
+# More CPU than this per minute counts as use (an idle Chromium: about 1 s/min).
+BROWSER_BUSY_CPU_MS_PER_MIN=3000
+
+log() { echo "$(date --iso-8601=seconds) $MODE: $*" >> "$LOG"; }
+
+registry() { cat /etc/claude-agents/agents.d/* 2>/dev/null | awk '$1 !~ /^#/ && NF >= 7'; }
+browser_rows() { [ -r "$BROWSERS" ] && awk '$1 !~ /^#/ && NF >= 4' "$BROWSERS"; }
+
+# Anonymous memory + swap of a unit in MiB (0 if it is not running): what only a restart gives
+# back. memory.current would also count page cache, which the kernel drops by itself.
+unit_mib() {
+  local cg
+  cg=$(systemctl show -p ControlGroup --value "$1" 2>/dev/null)
+  [ -n "$cg" ] && [ -r "/sys/fs/cgroup$cg/memory.stat" ] || { echo 0; return; }
+  echo $(( ( $(awk '$1 == "anon" {print $2}' "/sys/fs/cgroup$cg/memory.stat") + $(cat "/sys/fs/cgroup$cg/memory.swap.current" 2>/dev/null || echo 0) ) / 1048576 ))
+}
+
+# Is the server <unit> (user <user>, workdir <workdir>, config dir <cfg> or -) idle?
+server_idle() {
+  local unit=$1 user=$2 workdir=$3 cfg=$4 pid home dir
+  pid=$(systemctl show -p MainPID --value "$unit")
+  [ "${pid:-0}" -gt 0 ] || return 0
+  home=$(getent passwd "$user" | cut -d: -f6)
+  [ "$cfg" = - ] && cfg=$home/.claude
+  dir=$cfg/projects/${workdir//\//-}
+  [ -d "$dir" ] || return 0
+  [ -z "$(find "$dir" -name '*.jsonl' -mmin -"$IDLE_MIN" -print -quit)" ]
+}
+
+# Candidates, one per line: "<unit>|<label>|<idle 0/1>". A browser is idle unless a busy server
+# drives it (cdp_port column).
+declare -A port_busy=()
+servers=()
+while read -r name user unit _ workdir cfg cdp; do
+  [ -n "$name" ] || continue
+  systemctl is-active -q "$unit" || continue
+  if server_idle "$unit" "$user" "$workdir" "$cfg"; then
+    servers+=("$unit|$name|1")
+  else
+    servers+=("$unit|$name|0")
+    [ "$cdp" != - ] && port_busy[$cdp]=1
+  fi
+done < <(registry)
+browsers=()
+while read -r name _ cdp _; do
+  [ -n "$name" ] || continue
+  systemctl is-active -q "chromium-$name" || continue
+  browsers+=("chromium-$name|$name's browser|$([ -n "${port_busy[$cdp]:-}" ] && echo 0 || echo 1)")
+done < <(browser_rows)
+all=("${servers[@]}" "${browsers[@]}")
+
+# Servers restart (their sessions resume); browsers stop (their socket starts them again).
+reset_unit() {  # <unit> <label> <mib>
+  local verb=restart done=restarted
+  case "$1" in chromium-*) verb=stop done=closed ;; esac
+  if systemctl "$verb" "$1"; then log "$done $1 ($2, $3 MiB anon+swap)"
+  else log "$verb FAILED for $1"; fi
+}
+
+browser_idle() {
+  local name cdp backend unit cg bytes cpu now last_t last_b last_c since mins
+  mkdir -p "$STATE"
+  now=$(date +%s)
+  while read -r name _ cdp backend; do
+    [ -n "$name" ] || continue
+    unit=chromium-$name
+    if ! systemctl is-active -q "$unit"; then rm -f "$STATE/browser-$unit"; continue; fi
+    cg=$(systemctl show -p ControlGroup --value "$unit")
+    cpu=$(awk '$1 == "usage_usec" {print int($2 / 1000)}' "/sys/fs/cgroup$cg/cpu.stat")
+    # Only what clients send (commands): a page left open keeps pushing events to an attached
+    # Playwright for hours although no session is using the browser.
+    bytes=$(ss -tniH state established "( sport = :$backend )" | grep -oE 'bytes_received:[0-9]+' | awk -F: '{s += $2} END {print s + 0}')
+    if [ -s "$STATE/browser-$unit" ] && read -r last_t last_b last_c since < "$STATE/browser-$unit"; then
+      mins=$(( (now - last_t + 59) / 60 ))
+      if [ "$bytes" != "$last_b" ] || [ $((cpu - last_c)) -gt $((mins * BROWSER_BUSY_CPU_MS_PER_MIN)) ]; then
+        since=$now
+      elif [ $((now - since)) -ge $((BROWSER_IDLE_MIN * 60)) ]; then
+        reset_unit "$unit" "unused for $(( (now - since) / 60 )) min" "$(unit_mib "$unit")"
+        rm -f "$STATE/browser-$unit"; continue
+      fi
+    else
+      since=$now
+    fi
+    echo "$now $bytes $cpu $since" > "$STATE/browser-$unit"
+  done < <(browser_rows)
+}
+
+case "$MODE" in
+  browser-idle) browser_idle ;;
+
+  status)
+    printf '%-32s %-20s %8s  %s\n' UNIT LABEL MIB IDLE
+    for s in "${all[@]}"; do
+      IFS='|' read -r unit label idle <<< "$s"
+      printf '%-32s %-20s %8s  %s\n' "$unit" "$label" "$(unit_mib "$unit")" "$([ "$idle" = 1 ] && echo yes || echo no)"
+    done
+    free -m ;;
+
+  nightly)
+    for s in "${all[@]}"; do
+      IFS='|' read -r unit label idle <<< "$s"
+      if [ "$idle" = 1 ]; then reset_unit "$unit" "$label" "$(unit_mib "$unit")"
+      else log "skipped $unit ($label): session active"; fi
+    done ;;
+
+  guard)
+    read -r total avail < <(awk '/^MemTotal/{t=$2} /^MemAvailable/{a=$2} END{print t, a}' /proc/meminfo)
+    read -r stotal sfree < <(awk '/^SwapTotal/{t=$2} /^SwapFree/{f=$2} END{print t, f}' /proc/meminfo)
+    [ "$stotal" -gt 0 ] || exit 0
+    [ $((avail * 100 / total)) -lt "$GUARD_AVAIL_PCT" ] && [ $(((stotal - sfree) * 100 / stotal)) -gt "$GUARD_SWAP_PCT" ] || exit 0
+    best="" best_mib=0
+    for s in "${all[@]}"; do
+      IFS='|' read -r unit label idle <<< "$s"
+      [ "$idle" = 1 ] || continue
+      mib=$(unit_mib "$unit")
+      [ "$mib" -gt "$best_mib" ] && { best=$s; best_mib=$mib; }
+    done
+    if [ -z "$best" ]; then
+      log "memory pressure (avail $((avail / 1024)) MiB, swap $(((stotal - sfree) / 1024)) MiB) but nothing idle to restart"
+      exit 0
+    fi
+    IFS='|' read -r unit label idle <<< "$best"
+    before=$(free -m)
+    reset_unit "$unit" "$label" "$best_mib"
+    mkdir -p "$STATE"
+    last=$(cat "$STATE/last-mail" 2>/dev/null || echo 0)
+    now=$(date +%s)
+    if [ $((now - last)) -ge "$MAIL_EVERY" ]; then
+      {
+        echo "Memory pressure: restarted or closed ${unit} (${label}, ${best_mib} MiB anon+swap), which was idle."
+        echo "Open sessions resume by themselves, and a browser starts again on its next use. ${LOG} has every restart."
+        echo; echo "-- before --"; echo "$before"
+        echo; echo "-- now --"; sleep 20; "$0" status
+      } | host-notify send --level green --key memory-guard --source claude-memory-reset \
+          --title "Memory pressure: restarted idle ${label}" \
+          --impact "Nothing lost: open sessions resume and browsers start again on their next use." \
+          --action "None." && echo "$now" > "$STATE/last-mail"
+    fi ;;
+
+  *) echo "usage: $0 status|nightly|guard|browser-idle" >&2; exit 2 ;;
+esac

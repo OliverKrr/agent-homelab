@@ -1,0 +1,25 @@
+# {{ ansible_managed }} (agent_browser role)
+# Loopback ports of the agent browsers, each open to one uid only:
+{% for b in agent_browsers %}
+#   {{ b.cdp_port }} / {{ b.backend_port }}  DevTools of {{ b.name }}'s Chromium -> {{ b.user }} ({{ browser_uids[b.user] }})
+#   {{ b.vnc_port }}  VNC of {{ b.name }}'s display -> {{ browser_viewer_user | default('nobody', true) }}
+{% endfor %}
+# Every other user is rejected, root included. The table is our own: a firewall that owns the
+# ip/ip6 filter tables (ufw) never touches it.
+table inet cdp_guard
+delete table inet cdp_guard
+
+table inet cdp_guard {
+  chain output {
+    type filter hook output priority 0; policy accept;
+{% for b in agent_browsers %}
+    oifname "lo" tcp dport {{ b.cdp_port }} meta skuid != {{ browser_uids[b.user] }} reject with tcp reset
+    oifname "lo" tcp dport {{ b.backend_port }} meta skuid != {{ browser_uids[b.user] }} reject with tcp reset
+{% if browser_viewer_uid %}
+    oifname "lo" tcp dport {{ b.vnc_port }} meta skuid != {{ browser_viewer_uid }} reject with tcp reset
+{% else %}
+    oifname "lo" tcp dport {{ b.vnc_port }} reject with tcp reset
+{% endif %}
+{% endfor %}
+  }
+}

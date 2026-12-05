@@ -1,0 +1,21 @@
+# {{ ansible_managed }} (agent_browser role)
+# Shows {{ b.name }}'s hidden display on 127.0.0.1:{{ b.vnc_port }} without a password; cdp-guard
+# lets only {{ browser_viewer_user | default('nobody', true) }} connect (through an SSH tunnel).
+[Unit]
+Description=VNC view of {{ b.name }}'s browser display (loopback)
+Requires={{ b.name }}-display.service
+After={{ b.name }}-display.service
+PartOf={{ b.name }}-display.service
+
+[Service]
+Type=simple
+User={{ b.user }}
+Group={{ b.user }}
+Environment=HOME={{ b.home }}
+ExecStartPre=/bin/sleep 2
+ExecStart=/usr/bin/x11vnc -display :{{ b.display }} -auth {{ b.home }}/.Xauthority-browser -localhost -rfbport {{ b.vnc_port }} -nopw -forever -shared -quiet -noxdamage
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

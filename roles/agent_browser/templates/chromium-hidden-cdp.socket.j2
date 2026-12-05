@@ -1,0 +1,11 @@
+# {{ ansible_managed }} (agent_browser role)
+# Holds {{ b.name }}'s DevTools port and starts the browser on the first connection (through
+# chromium-{{ b.name }}-cdp.service). cdp-guard still decides who may connect.
+[Unit]
+Description=DevTools port of {{ b.name }}'s Chromium, starts it on demand
+
+[Socket]
+ListenStream=127.0.0.1:{{ b.cdp_port }}
+
+[Install]
+WantedBy=sockets.target

@@ -25,6 +25,18 @@ What you get:
   fire together, one reminder a day per open problem, a daily digest for everything else.
   earlyoom ends a runaway process before the host swaps itself unreachable, and says so by mail.
   Unattended security upgrades, with a watchdog that notices when they silently stop matching.
+- **Spaces.** One Remote Control server per topic (a project, a chore, a hobby), all as one
+  unprivileged user, each with its own claude.ai login, private repo and deploy key, so they show
+  up as separate devices in the Claude app.
+- **Browsers on demand.** An agent that browses gets a Chromium of its own that runs as its own
+  user on a hidden display, started on the first DevTools connection and closed when idle. An
+  nftables guard opens each DevTools port to its one user; you sign in over VNC through an SSH
+  tunnel.
+- **Network.** ufw default-deny with an SSH allowlist, fail2ban, an optional HTTPS allowlist that
+  also holds for Docker's published ports, and Tailscale (tagged join, exit node, subnet routes).
+- **Self-healing.** Containers whose healthcheck says unhealthy are restarted (unless many fail at
+  once, which means the host is starved); idle Claude servers and browsers are restarted or closed
+  before they fill the memory. healthchecks.io is the dead-man switch for the host as a whole.
 - **Raspberry Pi specifics** in their own optional role: the memory cgroup controller Raspberry Pi
   OS ships disabled (without it every container `mem_limit` is silently ignored) and pressure stall
   information.
@@ -37,9 +49,14 @@ What you get:
 | `raspberry_pi` | `cgroup_enable=memory` and `psi=1` on the kernel cmdline (vfat-safe backup) | off |
 | `notify` | msmtp to your SMTP relay, `host-notify`, digest and poll timers | on |
 | `agent_host` | Node.js, Claude Code per agent user, managed settings and the secret guard, the Remote Control units, nightly updater, `claude-login`, workspace autosave | on |
+| `agent_spaces` | the `spaces` user and one `claude-space@<name>` server per entry of `claude_spaces`, each with its own login, repo and deploy key | off |
+| `agent_browser` | a hidden, socket-activated Chromium per agent user, the cdp-guard nftables table, Playwright MCP | off |
+| `firewall` | ufw default-deny, SSH and HTTPS allowlists, the DOCKER-USER guard, fail2ban | off |
+| `tailscale` | Tailscale with a tagged join, optional exit node and subnet routes | off |
+| `monitoring` | `restart-unhealthy` with a storm guard, `claude-memory-reset` for idle servers and browsers | on |
+| `healthchecks` | `healthchecks-ctl` and the API key the host heartbeat needs, optional timezone sync | off |
 
-More roles are on the way: per-agent isolation for agents that browse the web, browsers on demand,
-firewall and Tailscale, healthchecks.io dead-man switches.
+Roles run in the order of this table; `agent_browser` comes after the roles that create its users.
 
 ## Quick start
 
@@ -77,6 +94,10 @@ The host now appears as a device in the Claude app.
 | Update Claude Code now | `just update-claude` (otherwise nightly at 04:15) |
 | See open alerts | `sudo host-notify list` |
 | Send yourself sample mails | `sudo host-notify test` |
+| Log a space in | `sudo claude-login -a <space> start`, then `... code` as above |
+| Sign a browser in to a site | `ssh -L 5902:127.0.0.1:5902 <admin>@<host>`, then a VNC viewer on `localhost:5902` |
+| What holds the memory | `sudo claude-memory-reset status` |
+| List the healthchecks.io checks | `sudo healthchecks-ctl list` |
 | Run one role | `just deploy --tags agent_host` |
 
 ## Development

@@ -1,0 +1,187 @@
+#!/usr/bin/python3 -I
+"""Manage the healthchecks.io checks through its Management API (v3), without printing secrets.
+
+The read-write API key lives in /etc/healthchecks/api-key (root, 0600; healthchecks_api_key in the
+Ansible vault, healthchecks role). Ping URLs and update URLs are
+write capabilities, so no subcommand ever prints them; checks are addressed by name or slug.
+
+    healthchecks-ctl status                     key present and valid?
+    healthchecks-ctl list                       every check: status, schedule, tz, grace, last ping
+    healthchecks-ctl set <check> field=value…   schedule, tz, grace, timeout, desc, tags, name, manual_resume
+    healthchecks-ctl pause|resume <check>
+    healthchecks-ctl sync-tz [--prefix P] [--tz TZ] [--dry-run]
+        give every cron-scheduled check whose name starts with P the timezone TZ, so a check for a
+        job that follows someone's local time moves with them when they travel. Defaults come from
+        /etc/healthchecks/sync-tz.json: {"prefix": ..., "tz_file": <file holding the timezone>}
+    healthchecks-ctl check-key                  read a key on stdin, exit 0 if it is a read-write key
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+from zoneinfo import available_timezones
+
+API = "https://healthchecks.io/api/v3"
+KEY_FILE = Path("/etc/healthchecks/api-key")
+SYNC_CONFIG = Path("/etc/healthchecks/sync-tz.json")
+SETTABLE = {"schedule": str, "tz": str, "grace": int, "timeout": int, "desc": str, "tags": str,
+            "name": str, "manual_resume": bool}
+
+
+def die(msg: str, code: int = 1) -> None:
+    print(msg, file=sys.stderr)
+    sys.exit(code)
+
+
+def call(key: str, method: str, url: str, body: dict | None = None) -> dict:
+    data = json.dumps(body).encode() if body is not None else (b"" if method == "POST" else None)
+    req = urllib.request.Request(url, data=data, method=method,
+                                 headers={"X-Api-Key": key, "Content-Type": "application/json",
+                                          "User-Agent": "healthchecks-ctl"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            raw = r.read()
+    except urllib.error.HTTPError as exc:
+        # The body is an error message from the API, never the key.
+        die(f"API {method} failed: HTTP {exc.code} {exc.read()[:200].decode(errors='replace')}")
+    except urllib.error.URLError as exc:
+        die(f"API unreachable: {exc.reason}")
+    return json.loads(raw) if raw else {}
+
+
+def read_key() -> str:
+    try:
+        key = KEY_FILE.read_text().strip()
+    except FileNotFoundError:
+        die(f"no API key yet ({KEY_FILE}); set healthchecks_api_key in the vault and deploy", 3)
+    except PermissionError:
+        die("run as root (sudo healthchecks-ctl ...)", 3)
+    if not key:
+        die(f"{KEY_FILE} is empty", 3)
+    return key
+
+
+def checks(key: str) -> list[dict]:
+    return call(key, "GET", f"{API}/checks/").get("checks", [])
+
+
+def find(cs: list[dict], ref: str) -> dict:
+    hits = [c for c in cs if ref in (c.get("name"), c.get("slug"))]
+    if len(hits) != 1:
+        die(f"{'no' if not hits else 'more than one'} check named {ref!r}; see healthchecks-ctl list")
+    return hits[0]
+
+
+def url_of(c: dict) -> str:
+    if "update_url" not in c:
+        die("the key is read-only; a read-write key is needed for changes")
+    return c["update_url"]
+
+
+def plan(c: dict) -> str:
+    if c.get("schedule"):
+        return f"cron '{c['schedule']}' {c.get('tz', '')}"
+    return f"every {c.get('timeout', 0) // 3600}h"
+
+
+def cmd_list(key: str) -> None:
+    cs = sorted(checks(key), key=lambda c: c.get("name", ""))
+    print(f"{'name':32} {'status':8} {'schedule':38} {'grace':>6} last ping")
+    for c in cs:
+        print(f"{c.get('name', '?')[:32]:32} {c.get('status', '?'):8} {plan(c)[:38]:38} "
+              f"{c.get('grace', 0) // 60:>5}m {c.get('last_ping') or '-'}")
+
+
+def cmd_set(key: str, ref: str, pairs: list[str]) -> None:
+    body: dict = {}
+    for p in pairs:
+        field, sep, val = p.partition("=")
+        if not sep or field not in SETTABLE:
+            die(f"bad field {p!r}; settable: {', '.join(SETTABLE)}", 2)
+        t = SETTABLE[field]
+        body[field] = int(val) if t is int else (val.lower() in ("1", "true", "yes")) if t is bool else val
+    if "tz" in body and body["tz"] not in available_timezones():
+        die(f"unknown timezone {body['tz']!r}", 2)
+    c = find(checks(key), ref)
+    call(key, "POST", url_of(c), body)
+    print(f"{c['name']}: set {', '.join(f'{k}={v}' for k, v in body.items())}")
+
+
+def cmd_pause_resume(key: str, verb: str, ref: str) -> None:
+    c = find(checks(key), ref)
+    call(key, "POST", f"{url_of(c)}/{verb}")
+    print(f"{c['name']}: {verb}d")
+
+
+def cmd_sync_tz(key: str, args: list[str]) -> None:
+    dry = "--dry-run" in args
+    try:
+        conf = json.loads(SYNC_CONFIG.read_text())
+    except FileNotFoundError:
+        conf = {}
+    prefix = args[args.index("--prefix") + 1] if "--prefix" in args else conf.get("prefix", "")
+    if not prefix:
+        die(f"no prefix: pass --prefix or set it in {SYNC_CONFIG}", 2)
+    if "--tz" in args:
+        tz = args[args.index("--tz") + 1]
+    elif conf.get("tz_file"):
+        tz = Path(conf["tz_file"]).read_text().strip()
+    else:
+        die(f"no timezone: pass --tz or set tz_file in {SYNC_CONFIG}", 2)
+    if tz not in available_timezones():
+        die(f"unknown timezone {tz!r}", 2)
+    moved = 0
+    for c in checks(key):
+        if not c.get("name", "").startswith(prefix) or not c.get("schedule"):
+            continue
+        if c.get("tz") == tz:
+            continue
+        print(f"{c['name']}: tz {c.get('tz')} -> {tz}{' (dry run)' if dry else ''}")
+        if not dry:
+            call(key, "POST", url_of(c), {"tz": tz})
+            # Late only because the clock moved: pause it, and the routine's next ping resumes it.
+            if c.get("status") == "down":
+                call(key, "POST", f"{url_of(c)}/pause")
+                print(f"{c['name']}: was late under the old timezone, paused until its next ping")
+        moved += 1
+    print(f"sync-tz {prefix}* {tz}: {moved} check(s) {'would move' if dry else 'moved'}")
+
+
+def main(argv: list[str]) -> None:
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return
+    cmd, rest = argv[0], argv[1:]
+    if cmd == "check-key":
+        key = sys.stdin.read().strip()
+        if not key or not key.isascii() or not all(ch.isalnum() or ch in "-_" for ch in key):
+            die("that does not look like a healthchecks.io API key", 2)
+        cs = call(key, "GET", f"{API}/checks/").get("checks", [])
+        if cs and "update_url" not in cs[0]:
+            die("that is a read-only key; create a read-write API key instead", 2)
+        print(f"key ok: {len(cs)} check(s) visible")
+        return
+    key = read_key()
+    if cmd == "status":
+        cs = checks(key)
+        rw = not cs or "update_url" in cs[0]
+        print(f"key ok ({'read-write' if rw else 'READ-ONLY'}): {len(cs)} check(s), "
+              f"{sum(c.get('status') == 'down' for c in cs)} down")
+    elif cmd == "list":
+        cmd_list(key)
+    elif cmd == "set" and len(rest) >= 2:
+        cmd_set(key, rest[0], rest[1:])
+    elif cmd in ("pause", "resume") and len(rest) == 1:
+        cmd_pause_resume(key, cmd, rest[0])
+    elif cmd == "sync-tz":
+        cmd_sync_tz(key, rest)
+    else:
+        die(__doc__, 2)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

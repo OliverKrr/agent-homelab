@@ -1,0 +1,18 @@
+#!/bin/sh
+# {{ ansible_managed }} (firewall role)
+# Applies ufw's 443 allowlist to Docker's published port too, in the DOCKER-USER chain.
+#
+# Why: Docker publishes a port with a DNAT rule, so IPv4 connections reach the container through
+# FORWARD and never pass ufw's INPUT allowlist. Only NEW connections entering on the WAN-side
+# interfaces are judged; container-to-container and tailnet traffic never match.
+set -eu
+CHAIN=DOCKER-USER
+iptables -w -N "$CHAIN" 2>/dev/null || true
+iptables -w -F "$CHAIN"
+for ifc in {{ firewall_wan_interfaces | join(' ') }}; do
+  for src in {{ https_v4 | join(' ') }}; do
+    iptables -w -A "$CHAIN" -i "$ifc" -p tcp --dport 443 -m conntrack --ctstate NEW -s "$src" -j RETURN
+  done
+  iptables -w -A "$CHAIN" -i "$ifc" -p tcp --dport 443 -m conntrack --ctstate NEW -j DROP
+done
+iptables -w -A "$CHAIN" -j RETURN

@@ -23,6 +23,7 @@ claude_agents:
     spawn: same-dir                 # same-dir | worktree
     memory_max: 1G
     login_required: true            # a missing login is a problem (red mail), not a note
+    # browser: agent                # an agent_browsers entry it drives through Playwright MCP
     git_name: "Homelab agent (Claude Code)"
     git_email: "agent@users.noreply.github.com"
 

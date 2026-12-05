@@ -1,0 +1,20 @@
+---
+# Spaces: one Remote Control server per topic (a trip, a project, a hobby), each a private repo the
+# space owns end to end. They all run as one unprivileged user with no sudo and no docker, because
+# spaces browse the open web and a prompt injection on any page acts with their rights.
+spaces_user: spaces
+spaces_home: /home/spaces
+spaces_git_name: "Homelab spaces (Claude Code)"
+spaces_git_email: "spaces@users.noreply.github.com"
+# Device card name in the Claude app: <prefix><name>.
+spaces_session_prefix: "space-"
+spaces_capacity: 3
+spaces_memory_max: 1G
+
+# One entry per space:
+#   name:    short name; checkout {{ spaces_home }}/<name>, unit claude-space@<name>
+#   repo:    "<owner>/<repo>" on GitHub, cloned over a deploy key of its own; "" = a plain directory
+#   browser: optional, a name from agent_browsers (agent_browser role) for its Playwright MCP
+#   login_required: optional, default true
+claude_spaces: []
+#  - { name: trip, repo: "you/trip-planner", browser: spaces }

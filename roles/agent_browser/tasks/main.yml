@@ -1,0 +1,145 @@
+---
+# agent_browser: a hidden Chromium per agent user, for its Claude Code to drive through Playwright
+# MCP. Runs after agent_host / agent_spaces, which create the users and the registry.
+#
+# Why each browser runs as its agent's own user: DevTools on a browser can read every file its user
+# can (file:// URLs) and write downloads wherever that user can, so a browser shared with an admin
+# account would hand the agent the admin's files. Sign in only the accounts that agent needs.
+- name: Install Chromium, the hidden display and the VNC server
+  ansible.builtin.apt:
+    name: [chromium, xvfb, xauth, x11vnc, curl, nftables]
+    state: present
+    cache_valid_time: 3600
+
+- name: Read the browser users
+  ansible.builtin.getent:
+    database: passwd
+
+- name: Resolve each browser's home and uid
+  ansible.builtin.set_fact:
+    browsers: "{{ browsers | default([]) + [item | combine({'home': getent_passwd[item.user][4]})] }}"
+    browser_uids: "{{ browser_uids | default({}) | combine({item.user: getent_passwd[item.user][1]}) }}"
+  loop: "{{ agent_browsers }}"
+  loop_control: { label: "{{ item.name }}" }
+
+- name: Resolve the viewer's uid
+  ansible.builtin.set_fact:
+    browser_viewer_uid: "{{ getent_passwd[browser_viewer_user][1] if browser_viewer_user | length > 0 else '' }}"
+
+# Its own table, loaded by its own unit: ufw (iptables-nft) owns the ip/ip6 filter tables and
+# never touches it, and Debian's nftables.service stays as it is (its config starts with
+# `flush ruleset`, which would drop this table and ufw's).
+- name: Deploy the cdp-guard rules
+  ansible.builtin.template:
+    src: cdp-guard.nft.j2
+    dest: /etc/cdp-guard.nft
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart cdp-guard
+
+- name: Deploy the cdp-guard unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/cdp-guard.service
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by agent-homelab (Ansible), agent_browser role
+      [Unit]
+      Description=Each agent browser's DevTools and VNC ports open to one uid only
+      After=ufw.service
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/nft -f /etc/cdp-guard.nft
+      ExecStop=/usr/sbin/nft delete table inet cdp_guard
+      [Install]
+      WantedBy=multi-user.target
+  notify: Restart cdp-guard
+
+- name: Enable and start cdp-guard
+  ansible.builtin.systemd:
+    name: cdp-guard
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: not ansible_check_mode
+
+- name: Deploy each browser's display, viewer and Chromium units
+  ansible.builtin.template:
+    src: "{{ item.1.src }}.j2"
+    dest: "/etc/systemd/system/{{ item.1.dest | replace('NAME', item.0.name) }}"
+    owner: root
+    group: root
+    mode: "0644"
+  vars:
+    b: "{{ item.0 }}"
+  loop: "{{ browsers | default([]) | product(browser_units) | list }}"
+  loop_control: { label: "{{ item.1.dest | replace('NAME', item.0.name) }}" }
+  notify: Restart hidden browsers
+
+# On demand: the socket holds the DevTools port and starts Chromium on the first connection; an
+# always-on browser holds a gigabyte or more for nothing.
+- name: Deploy each browser's DevTools socket and proxy
+  ansible.builtin.template:
+    src: "{{ item.1.src }}.j2"
+    dest: "/etc/systemd/system/{{ item.1.dest | replace('NAME', item.0.name) }}"
+    owner: root
+    group: root
+    mode: "0644"
+  vars:
+    b: "{{ item.0 }}"
+  loop: "{{ browsers | default([]) | product(browser_socket_units) | list }}"
+  loop_control: { label: "{{ item.1.dest | replace('NAME', item.0.name) }}" }
+
+- name: Enable each browser's display, viewer and socket (not the browser)
+  ansible.builtin.systemd:
+    name: "{{ item.1.unit | replace('NAME', item.0.name) }}"
+    enabled: "{{ item.1.enabled }}"
+    state: "{{ item.1.state | default(omit) }}"
+    daemon_reload: true
+  loop: "{{ browsers | default([]) | product(browser_unit_states) | list }}"
+  loop_control: { label: "{{ item.1.unit | replace('NAME', item.0.name) }}" }
+  when: not ansible_check_mode
+
+# Read by claude-memory-reset browser-idle (monitoring role): name user cdp_port backend_port.
+- name: Register the browsers
+  ansible.builtin.copy:
+    dest: /etc/claude-agents/browsers
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by agent-homelab (Ansible), agent_browser role
+      # name user cdp_port backend_port
+      {% for b in agent_browsers %}
+      {{ b.name }} {{ b.user }} {{ b.cdp_port }} {{ b.backend_port }}
+      {% endfor %}
+
+- name: Install Playwright MCP into each browser user's npm prefix
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: >-
+      set -o pipefail;
+      [ "$(npm ls -g --depth=0 --json @playwright/mcp | grep -o '"version": "[^"]*"' | head -1)"
+      = '"version": "{{ playwright_mcp_version }}"' ] && echo unchanged ||
+      npm install -g --no-fund --no-audit @playwright/mcp@{{ playwright_mcp_version }}
+    chdir: "{{ item.home }}"
+  environment:
+    PATH: "{{ item.home }}/.npm-global/bin:/usr/bin:/bin"
+    HOME: "{{ item.home }}"
+  become: true
+  become_user: "{{ item.user }}"
+  loop: "{{ browsers | default([]) | unique(attribute='user') }}"
+  loop_control: { label: "{{ item.user }}" }
+  register: playwright_install
+  changed_when: "'unchanged' not in playwright_install.stdout"
+  when: not ansible_check_mode
+
+# Now that the package is there, register it in each agent's Claude Code config.
+- name: Register Playwright MCP for the agents with a browser
+  ansible.builtin.command: /usr/local/sbin/claude-agent-prepare
+  register: browser_prepare
+  changed_when: browser_prepare.stdout | length > 0
+  when: agent_browsers | length > 0 and not ansible_check_mode

@@ -1,0 +1,51 @@
+---
+- name: Unhealthy container restarts
+  when: monitoring_restart_unhealthy | bool
+  block:
+    - name: Install restart-unhealthy
+      ansible.builtin.template:
+        src: restart-unhealthy.sh.j2
+        dest: /usr/local/sbin/restart-unhealthy
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Run restart-unhealthy every 5 minutes
+      ansible.builtin.cron:
+        name: "restart unhealthy containers"
+        minute: "*/5"
+        user: root
+        job: "/usr/local/sbin/restart-unhealthy"
+
+- name: Idle Claude server and browser memory reset
+  when: monitoring_memory_reset | bool
+  block:
+    - name: Install claude-memory-reset
+      ansible.builtin.template:
+        src: claude-memory-reset.sh.j2
+        dest: /usr/local/sbin/claude-memory-reset
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Nightly restart of idle servers and browsers
+      ansible.builtin.cron:
+        name: "claude memory reset nightly"
+        minute: "25"
+        hour: "{{ monitoring_memory_reset_hour }}"
+        user: root
+        job: "/usr/local/sbin/claude-memory-reset nightly"
+
+    - name: Restart the largest idle server or browser under memory pressure
+      ansible.builtin.cron:
+        name: "claude memory reset guard"
+        minute: "2-59/10"
+        user: root
+        job: "/usr/local/sbin/claude-memory-reset guard"
+
+    - name: Close browsers nobody has used for a while
+      ansible.builtin.cron:
+        name: "claude browser idle close"
+        minute: "*/5"
+        user: root
+        job: "/usr/local/sbin/claude-memory-reset browser-idle"

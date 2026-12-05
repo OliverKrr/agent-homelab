@@ -1,0 +1,3 @@
+---
+# The spaces that live in a git repo of their own (repo: "owner/name"); the rest are plain directories.
+spaces_with_repo: "{{ claude_spaces | selectattr('repo', 'defined') | selectattr('repo') | list }}"

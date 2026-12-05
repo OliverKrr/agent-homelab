@@ -1,0 +1,78 @@
+---
+- name: Install healthchecks-ctl
+  ansible.builtin.copy:
+    src: healthchecks-ctl
+    dest: /usr/local/sbin/healthchecks-ctl
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Create /etc/healthchecks
+  ansible.builtin.file:
+    path: /etc/healthchecks
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+# Optional: without the key, healthchecks-ctl says how to add one and the sync unit is skipped.
+- name: Write the healthchecks.io API key
+  ansible.builtin.copy:
+    dest: /etc/healthchecks/api-key
+    content: "{{ healthchecks_api_key }}\n"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  when: healthchecks_api_key | default('') | length > 0
+
+- name: Timezone sync
+  when: healthchecks_sync_tz_prefix | length > 0 and healthchecks_sync_tz_file | length > 0
+  block:
+    - name: Write the timezone sync config
+      ansible.builtin.copy:
+        dest: /etc/healthchecks/sync-tz.json
+        owner: root
+        group: root
+        mode: "0644"
+        content: "{{ {'prefix': healthchecks_sync_tz_prefix, 'tz_file': healthchecks_sync_tz_file} | to_nice_json }}\n"
+
+    - name: Unit that moves the checks to the timezone in the file
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/healthchecks-tz-sync.service
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by agent-homelab (Ansible), healthchecks role
+          [Unit]
+          Description=Move the {{ healthchecks_sync_tz_prefix }}* healthchecks.io checks to the timezone in {{ healthchecks_sync_tz_file }}
+          ConditionPathExists=/etc/healthchecks/api-key
+          After=network-online.target
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/local/sbin/healthchecks-ctl sync-tz
+
+    # sync-tz writes only on a change, so a file rewritten unchanged costs one API read.
+    - name: Path unit that watches the timezone file
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/healthchecks-tz-sync.path
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by agent-homelab (Ansible), healthchecks role
+          [Unit]
+          Description=Follow the timezone in {{ healthchecks_sync_tz_file }}
+          [Path]
+          PathChanged={{ healthchecks_sync_tz_file }}
+          [Install]
+          WantedBy=multi-user.target
+
+    - name: Enable the timezone watch
+      ansible.builtin.systemd:
+        name: healthchecks-tz-sync.path
+        enabled: true
+        state: started
+        daemon_reload: true
+      when: not ansible_check_mode

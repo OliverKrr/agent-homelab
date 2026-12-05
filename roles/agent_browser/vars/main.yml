@@ -1,0 +1,14 @@
+---
+# Per browser, NAME replaced by its name.
+browser_units:
+  - { src: browser-display.service, dest: NAME-display.service }
+  - { src: browser-vnc.service, dest: NAME-vnc.service }
+  - { src: chromium-hidden.service, dest: chromium-NAME.service }
+browser_socket_units:
+  - { src: chromium-hidden-cdp.socket, dest: chromium-NAME-cdp.socket }
+  - { src: chromium-hidden-cdp.service, dest: chromium-NAME-cdp.service }
+# chromium-NAME has no [Install] section, so it is never enabled: its socket starts it on demand.
+browser_unit_states:
+  - { unit: NAME-display, enabled: true, state: started }
+  - { unit: NAME-vnc, enabled: true, state: started }
+  - { unit: chromium-NAME-cdp.socket, enabled: true, state: started }

@@ -130,6 +130,12 @@
     daemon_reload: true
   ignore_errors: "{{ ansible_check_mode }}"
 
+- name: "{{ agent.name }}: seed workspace trust and the Remote Control consent"
+  ansible.builtin.command: /usr/local/sbin/claude-agent-prepare {{ agent.name }}
+  register: agent_prepare
+  changed_when: agent_prepare.stdout | length > 0
+  when: not ansible_check_mode
+
 - name: "{{ agent.name }}: is the claude.ai login there?"
   ansible.builtin.stat:
     path: "/home/{{ agent.user }}/.claude/.credentials.json"
@@ -153,8 +159,7 @@
 - name: "{{ agent.name }}: waiting for the one-time login"
   ansible.builtin.debug:
     msg: >-
-      claude-remote-control-{{ agent.name }} is installed and enabled but waits for the one-time login:
-      sudo -iu {{ agent.user }}; cd {{ agent.workspace }} && claude; /login, accept the trust dialog, exit;
-      claude remote-control --name {{ agent.session_name }} --spawn {{ agent.spawn | default('same-dir') }},
-      answer the consent with y, Ctrl+C once connected; exit; sudo systemctl start claude-remote-control-{{ agent.name }}.
+      claude-remote-control-{{ agent.name }} is installed and enabled but waits for its claude.ai login:
+      `sudo claude-login -a {{ agent.name }} start`, open the URL, sign in, then
+      `printf '%s\n' '<code>' | sudo claude-login -a {{ agent.name }} code`. That starts the unit.
   when: not agent_credentials.stat.exists

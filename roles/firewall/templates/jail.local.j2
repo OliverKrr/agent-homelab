@@ -1,0 +1,14 @@
+# {{ ansible_managed }} (firewall role)
+# Only what differs from fail2ban's jail.conf. Each option once per section: a duplicate stops
+# fail2ban from starting.
+[DEFAULT]
+bantime = {{ fail2ban_bantime }}
+findtime = {{ fail2ban_findtime }}
+maxretry = {{ fail2ban_maxretry }}
+banaction = ufw
+banaction_allports = ufw
+ignoreip = 127.0.0.1/8 ::1 {{ firewall_lan_subnet }}
+
+[sshd]
+enabled = true
+backend = systemd

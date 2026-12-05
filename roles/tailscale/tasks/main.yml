@@ -1,0 +1,117 @@
+---
+- name: Add Tailscale's apt signing key
+  ansible.builtin.get_url:
+    url: "https://pkgs.tailscale.com/stable/debian/{{ ansible_facts['distribution_release'] }}.noarmor.gpg"
+    dest: /usr/share/keyrings/tailscale-archive-keyring.gpg
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Add Tailscale's apt repository
+  ansible.builtin.get_url:
+    url: "https://pkgs.tailscale.com/stable/debian/{{ ansible_facts['distribution_release'] }}.tailscale-keyring.list"
+    dest: /etc/apt/sources.list.d/tailscale.list
+    owner: root
+    group: root
+    mode: "0644"
+
+# Plain update_cache, no cache_valid_time: the refresh must see the repo added one task earlier.
+- name: Install Tailscale
+  ansible.builtin.apt:
+    name: tailscale
+    update_cache: true
+    state: present
+
+- name: Enable and start tailscaled
+  ansible.builtin.systemd:
+    name: tailscaled
+    enabled: true
+    state: started
+  when: not ansible_check_mode
+
+- name: Read the connection state
+  ansible.builtin.command: tailscale status --json
+  register: tailscale_status
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Decide whether the host still has to join
+  ansible.builtin.set_fact:
+    tailscale_joined: "{{ (tailscale_status.stdout | default('') | regex_search('\"BackendState\"\\s*:\\s*\"Running\"')) is not none }}"
+
+- name: Join the tailnet as a tagged node
+  ansible.builtin.command: >-
+    tailscale up --auth-key={{ tailscale_authkey }}
+    --advertise-tags={{ tailscale_tags | join(',') }} --hostname={{ inventory_hostname }}
+  when: not tailscale_joined and tailscale_authkey | default('') | length > 0 and not ansible_check_mode
+  changed_when: true
+  no_log: true
+
+- name: Join by hand
+  ansible.builtin.debug:
+    msg: >-
+      Not on the tailnet yet and no tailscale_authkey set. Run once on the host:
+      sudo tailscale up --advertise-tags={{ tailscale_tags | join(',') }} --hostname={{ inventory_hostname }}
+      and open the URL it prints; then deploy --tags tailscale again for the preferences below.
+  when: not tailscale_joined and tailscale_authkey | default('') | length == 0
+
+# `tailscale set` changes one preference and leaves the rest; each task compares first so a repeat
+# run reports no change.
+- name: Exit node (tailscale_exit_node)
+  ansible.builtin.shell: |
+    set -euo pipefail
+    want={{ 'true' if tailscale_exit_node | bool else 'false' }}
+    have=$(tailscale debug prefs | python3 -I -c '
+    import json, sys
+    r = json.load(sys.stdin).get("AdvertiseRoutes") or []
+    print("true" if "0.0.0.0/0" in r else "false")')
+    [ "$have" = "$want" ] && { echo unchanged; exit 0; }
+    tailscale set --advertise-exit-node="$want"
+    echo changed
+  args:
+    executable: /bin/bash
+  register: ts_exit
+  changed_when: ts_exit.stdout_lines[-1] == 'changed'
+  when: tailscale_joined and not ansible_check_mode
+
+# --advertise-routes replaces the list; the exit node's 0.0.0.0/0 and ::/0 are a separate preference.
+- name: Subnet routes (tailscale_advertise_routes)
+  ansible.builtin.shell: |
+    set -euo pipefail
+    want='{{ tailscale_advertise_routes | sort | join(',') }}'
+    have=$(tailscale debug prefs | python3 -I -c '
+    import json, sys
+    r = json.load(sys.stdin).get("AdvertiseRoutes") or []
+    print(",".join(sorted(x for x in r if x not in ("0.0.0.0/0", "::/0"))))')
+    [ "$have" = "$want" ] && { echo unchanged; exit 0; }
+    tailscale set --advertise-routes="$want"
+    echo changed
+  args:
+    executable: /bin/bash
+  register: ts_routes
+  changed_when: ts_routes.stdout_lines[-1] == 'changed'
+  when: tailscale_joined and not ansible_check_mode
+
+- name: Subnet route SNAT (tailscale_snat_subnet_routes)
+  ansible.builtin.shell: |
+    set -euo pipefail
+    nosnat={{ 'false' if tailscale_snat_subnet_routes | bool else 'true' }}
+    have=$(tailscale debug prefs | python3 -I -c 'import json,sys; print(str(json.load(sys.stdin).get("NoSNAT", False)).lower())')
+    [ "$have" = "$nosnat" ] && { echo unchanged; exit 0; }
+    tailscale set --snat-subnet-routes={{ 'true' if tailscale_snat_subnet_routes | bool else 'false' }}
+    echo changed
+  args:
+    executable: /bin/bash
+  register: ts_snat
+  changed_when: ts_snat.stdout_lines[-1] == 'changed'
+  when: tailscale_joined and not ansible_check_mode
+
+# Forwarding for the exit node and subnet routes. Docker turns IPv4 forwarding on anyway.
+- name: IP forwarding for the exit node and subnet routes
+  ansible.posix.sysctl:
+    name: "{{ item }}"
+    value: "1"
+    sysctl_file: /etc/sysctl.d/99-tailscale.conf
+  loop: [net.ipv4.ip_forward, net.ipv6.conf.all.forwarding]
+  when: tailscale_exit_node | bool or tailscale_advertise_routes | length > 0

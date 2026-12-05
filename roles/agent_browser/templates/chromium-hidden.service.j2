@@ -1,0 +1,29 @@
+# {{ ansible_managed }} (agent_browser role)
+# {{ b.user }}'s own Chromium on the hidden display :{{ b.display }}, profile
+# {{ b.home }}/.config/chromium-{{ b.name }}, DevTools on 127.0.0.1:{{ b.backend_port }} behind
+# chromium-{{ b.name }}-cdp.socket ({{ b.cdp_port }}), which starts it on demand.
+# claude-memory-reset browser-idle (monitoring role) stops it when unused.
+[Unit]
+Description=Chromium for {{ b.name }}'s Claude Code
+Requires={{ b.name }}-display.service
+After={{ b.name }}-display.service
+PartOf={{ b.name }}-display.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User={{ b.user }}
+Group={{ b.user }}
+Environment=HOME={{ b.home }}
+Environment=DISPLAY=:{{ b.display }}
+Environment=XAUTHORITY={{ b.home }}/.Xauthority-browser
+ExecStartPre=/bin/sleep 2
+ExecStart=/usr/bin/chromium --ozone-platform=x11 \
+  --user-data-dir={{ b.home }}/.config/chromium-{{ b.name }} \
+  --remote-debugging-address=127.0.0.1 --remote-debugging-port={{ b.backend_port }} \
+  --window-position=0,0 --window-size={{ b.width | default(1060) }},{{ b.height | default(860) }} \
+  --no-first-run --no-default-browser-check --password-store=basic
+ExecStartPost=/bin/sh -c 'for i in $(seq 60); do curl -sf -m1 -o /dev/null http://127.0.0.1:{{ b.backend_port }}/json/version && exit 0; sleep 0.5; done; exit 1'
+Restart=on-failure
+RestartSec=15
+MemoryMax={{ browser_memory_max }}

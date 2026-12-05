@@ -7,7 +7,8 @@
 set -euo pipefail
 cd "${1:?usage: claude-workspace-autosave <workspace>}"
 branch=${2:-main}
-git add -A
+# Never .claude/worktrees: a session's worktree is its own checkout, and adding it embeds a repo.
+git add -A -- . ':!.claude/worktrees'
 if ! git diff --cached --quiet; then
   git commit -q --no-verify -m "autosave: uncommitted session work ($(date -u +%FT%TZ))"
 fi

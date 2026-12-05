@@ -1,0 +1,86 @@
+#!/bin/bash
+# claude-agent-prepare [<name>...]: get agents ready for their Remote Control server, as root.
+#
+# For each agent in /etc/claude-agents/agents.d/* (all of them without arguments), as its user:
+#   - create its config dir when it has one of its own (CLAUDE_CONFIG_DIR, column 6);
+#   - record what the interactive first run would: workspace trust (without it the server exits
+#     "Workspace not trusted", which shows only as a unit stuck in `activating`), the Remote
+#     Control consent and onboarding. So the first login needs no terminal: claude-login is enough;
+#   - register Playwright MCP as `playwright`, attached over DevTools to the agent's own browser
+#     (column 7, agent_browser role), when the agent has one and the package is installed.
+# Writes only what is missing and prints one line per change, so Ansible can tell a change apart.
+#
+# Registry columns: name user unit login(required|optional) workdir config_dir(-) cdp_port(-)
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+[ "$(id -u)" -eq 0 ] || { echo "claude-agent-prepare: run as root" >&2; exit 1; }
+
+prepare() { # name user unit login workdir cfg cdp
+  local name=$1 user=$2 workdir=$5 cfg=$6 cdp=$7 home cjson
+  home=$(getent passwd "$user" | cut -d: -f6) || { echo "$name: no user $user" >&2; return 1; }
+  [ "$cfg" = - ] && cfg=""
+  if [ -n "$cfg" ]; then
+    install -d -m 0700 -o "$user" -g "$user" "$(dirname "$cfg")" "$cfg"
+    cjson=$cfg/.claude.json
+  else
+    cjson=$home/.claude.json
+  fi
+  runuser -u "$user" -- python3 -I - "$cjson" "$workdir" "$name" <<'EOF'
+import json, os, sys, tempfile
+f, d, name = sys.argv[1], sys.argv[2], sys.argv[3]
+try:
+    o = json.load(open(f))
+except FileNotFoundError:
+    o = {}
+changed = False
+p = o.setdefault("projects", {}).setdefault(d, {})
+if p.get("hasTrustDialogAccepted") is not True:
+    p["hasTrustDialogAccepted"] = True
+    changed = True
+for k in ("remoteDialogSeen", "hasCompletedOnboarding"):
+    if o.get(k) is not True:
+        o[k] = True
+        changed = True
+if changed:
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(f), prefix=".claude.json.")
+    with os.fdopen(fd, "w") as w:
+        json.dump(o, w, indent=2)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, f)
+    print(f"{name}: seeded workspace trust and Remote Control consent")
+EOF
+  local bin=$home/.npm-global/bin/playwright-mcp
+  [ "$cdp" != - ] && [ -x "$bin" ] || return 0
+  # Snapshots and screenshots go to a private cache, never into the workspace: the autosave would
+  # commit them, and signed-in pages hold personal data.
+  local out=$home/.cache/playwright-mcp/$name
+  install -d -m 0700 -o "$user" -g "$user" "$home/.cache" "$home/.cache/playwright-mcp" "$out"
+  local want=("$bin" --cdp-endpoint "http://127.0.0.1:$cdp" --output-dir "$out")
+  # Read from the config file: `claude mcp get` health-checks the server and takes seconds.
+  if ! python3 -I - "$cjson" "${want[@]}" <<'EOF'
+import json, sys
+try:
+    e = json.load(open(sys.argv[1])).get("mcpServers", {}).get("playwright") or {}
+except (FileNotFoundError, ValueError):
+    sys.exit(1)
+sys.exit(0 if [e.get("command"), *e.get("args", [])] == sys.argv[2:] else 1)
+EOF
+  then
+    run_claude() {
+      (cd "$home" && runuser -u "$user" -- env -i HOME="$home" PATH="$home/.npm-global/bin:/usr/bin:/bin" \
+        DISABLE_AUTOUPDATER=1 ${cfg:+CLAUDE_CONFIG_DIR="$cfg"} claude "$@" </dev/null >/dev/null 2>&1)
+    }
+    run_claude mcp remove --scope user playwright || true
+    run_claude mcp add --scope user playwright -- "${want[@]}"
+    echo "$name: registered Playwright MCP on DevTools port $cdp"
+  fi
+}
+
+rows=$(cat /etc/claude-agents/agents.d/* 2>/dev/null | awk '$1 !~ /^#/ && NF >= 7')
+rc=0
+while read -r name user unit login workdir cfg cdp; do
+  [ -n "$name" ] || continue
+  if [ $# -gt 0 ] && ! printf '%s\n' "$@" | grep -qx "$name"; then continue; fi
+  prepare "$name" "$user" "$unit" "$login" "$workdir" "$cfg" "$cdp" || rc=1
+done <<< "$rows"
+exit $rc

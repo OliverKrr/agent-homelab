@@ -1,0 +1,33 @@
+# {{ ansible_managed }}
+#
+# Claude Code Remote Control server for the space %i (agent_spaces role): checkout
+# {{ spaces_home }}/%i, as {{ spaces_user }} (no sudo, no docker), device card
+# "{{ spaces_session_prefix }}%i". Every space has its own CLAUDE_CONFIG_DIR and so its own claude.ai
+# login: two servers refreshing one login at once can invalidate it for both.
+
+[Unit]
+Description=Claude Code Remote Control server (space %i)
+Documentation=https://code.claude.com/docs/en/remote-control
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User={{ spaces_user }}
+Group={{ spaces_user }}
+WorkingDirectory={{ spaces_home }}/%i
+Environment=HOME={{ spaces_home }}
+Environment=PATH={{ spaces_home }}/.npm-global/bin:/usr/local/bin:/usr/bin:/bin
+Environment=DISABLE_AUTOUPDATER=1
+Environment=CLAUDE_CONFIG_DIR={{ spaces_home }}/.claude-spaces/%i
+# Skipped, not failed, until the space is logged in (sudo claude-login -a %i start).
+ExecCondition=/usr/bin/test -s {{ spaces_home }}/.claude-spaces/%i/.credentials.json
+ExecStart={{ spaces_home }}/.npm-global/bin/claude remote-control --name {{ spaces_session_prefix }}%i --capacity {{ spaces_capacity }} --spawn same-dir
+Restart=always
+RestartSec=60
+MemoryMax={{ spaces_memory_max }}
+# No NoNewPrivileges: it breaks the sessions' own crontab (see claude-remote-control units).
+
+[Install]
+WantedBy=multi-user.target

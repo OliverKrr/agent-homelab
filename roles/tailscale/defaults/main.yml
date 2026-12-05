@@ -1,0 +1,22 @@
+---
+# Tailscale: reach the host (SSH, a browser's VNC port through a tunnel) from your laptop and phone
+# without opening anything to the internet. The firewall role trusts tailscale0.
+
+# Tags the host joins with. A tagged node's key does not expire with your user's login; the tag
+# must exist in your tailnet policy (tagOwners) and the auth key must be allowed to use it.
+tailscale_tags: ["tag:server"]
+
+# Join without a terminal: tailscale_authkey in secrets.yml (an auth key from the admin console,
+# tagged with the tags above). Empty: the play prints the `tailscale up` command to run once.
+# tailscale_authkey: ""
+
+# Exit node: devices on the tailnet can route all their traffic out through this host. The tailnet
+# admin approves it once, unless the policy auto-approves it for the tag.
+tailscale_exit_node: false
+
+# Subnet routes: make LAN devices reachable from the tailnet, e.g. ["192.168.1.0/24"].
+tailscale_advertise_routes: []
+
+# SNAT for subnet routes (Tailscale's default). Off only if your LAN router routes the tailnet range
+# 100.64.0.0/10 back to this host, so LAN devices see the client's own tailnet address.
+tailscale_snat_subnet_routes: true

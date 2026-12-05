@@ -1,0 +1,33 @@
+---
+# ufw with a default-deny inbound policy, plus fail2ban on SSH. Outbound stays open.
+
+# Your LAN. SSH is allowed from here; so is HTTPS when firewall_https_sources includes "lan".
+firewall_lan_subnet: "192.168.1.0/24"
+
+# Where SSH is allowed from. Leaving it empty locks out SSH except over a trusted interface (below):
+# the role refuses that unless firewall_allow_no_ssh is true.
+firewall_ssh_from: ["{{ firewall_lan_subnet }}"]
+firewall_allow_no_ssh: false
+
+# Interfaces trusted completely, e.g. tailscale0 (the tailscale role); an interface that does not
+# exist yet costs nothing.
+firewall_trusted_interfaces: [tailscale0]
+
+# HTTPS (443/tcp) for a reverse proxy, if you run one. Entries are CIDRs, or the words "lan"
+# (firewall_lan_subnet) and "cloudflare" (Cloudflare's published ranges, fetched at deploy time,
+# for an origin behind Cloudflare's proxy). Empty: 443 stays closed.
+firewall_https_sources: []
+
+# Docker publishes ports with DNAT, so IPv4 connections to a published port pass FORWARD and never
+# see ufw's INPUT rules. With Docker and HTTPS sources set, the same 443 allowlist goes into the
+# DOCKER-USER chain for NEW connections entering on these interfaces.
+firewall_wan_interfaces: [eth0]
+
+# More ufw rules, as community.general.ufw arguments: [{rule: allow, port: "51820", proto: udp}]
+firewall_extra_rules: []
+
+# fail2ban on sshd: ban an address for fail2ban_bantime after fail2ban_maxretry failures within
+# fail2ban_findtime. The LAN is never banned.
+fail2ban_bantime: 1h
+fail2ban_findtime: 10m
+fail2ban_maxretry: 5

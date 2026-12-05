@@ -22,3 +22,21 @@
     - role: agent_host
       tags: [agent_host]
       when: enable_agent_host | default(true)
+    - role: agent_spaces
+      tags: [agent_spaces]
+      when: enable_agent_spaces | default(false)
+    - role: agent_browser
+      tags: [agent_browser]
+      when: enable_agent_browser | default(false)
+    - role: firewall
+      tags: [firewall]
+      when: enable_firewall | default(false)
+    - role: tailscale
+      tags: [tailscale]
+      when: enable_tailscale | default(false)
+    - role: monitoring
+      tags: [monitoring]
+      when: enable_monitoring | default(true)
+    - role: healthchecks
+      tags: [healthchecks]
+      when: enable_healthchecks | default(false)

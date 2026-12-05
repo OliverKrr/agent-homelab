@@ -9,7 +9,8 @@
 #   sudo claude-login [-a <agent>] status                         login, token days, unit
 #   sudo claude-login [-a <agent>] cancel                         drop a pending login
 #
-# <agent> is a name from /etc/claude-agents/agents (agent_host role); the default is the first.
+# <agent> is a name from /etc/claude-agents/agents.d/* (agent_host, agent_spaces); the default is the
+# first. An agent with a config dir of its own (a space) logs in there, so no two servers share a token.
 # The unit is not restarted when this runs inside it (an agent renewing its own login), because
 # that would end the session running the command; the server reads the new login on its next refresh.
 #
@@ -24,7 +25,6 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # generous: the URL and the code travel through a phone chat
 TIMEOUT=60m
-AGENTS=/etc/claude-agents/agents
 
 die() { echo "claude-login: $*" >&2; exit 1; }
 usage() { sed -n '6,10p' "$0" | sed 's/^# //'; exit 2; }
@@ -33,8 +33,10 @@ usage() { sed -n '6,10p' "$0" | sed 's/^# //'; exit 2; }
 
 NAME=""
 if [ "${1:-}" = -a ]; then NAME="${2:-}"; shift 2 || usage; fi
-read -r NAME TARGET UNIT _ < <(awk -v n="$NAME" '$1 !~ /^#/ && NF && (n == "" || $1 == n) {print; exit}' "$AGENTS") \
-  || die "unknown agent '${NAME}' (see $AGENTS)"
+read -r NAME TARGET UNIT _ _ CFG _ < <(cat /etc/claude-agents/agents.d/* 2>/dev/null \
+  | awk -v n="$NAME" '$1 !~ /^#/ && NF >= 7 && (n == "" || $1 == n) {print; exit}') \
+  || die "unknown agent '${NAME}' (see /etc/claude-agents/agents.d/)"
+[ "$CFG" = - ] && CFG=""
 HOME_=$(getent passwd "$TARGET" | cut -d: -f6)
 CLAUDE=$HOME_/.npm-global/bin/claude
 STATE=/run/claude-login/$NAME
@@ -51,7 +53,8 @@ SCOPE=claude-login-$NAME
 
 as_user() {
   (cd "$HOME_" && runuser -u "$TARGET" -- env -i HOME="$HOME_" USER="$TARGET" LOGNAME="$TARGET" \
-    PATH="$HOME_/.npm-global/bin:/usr/local/bin:/usr/bin:/bin" DISABLE_AUTOUPDATER=1 BROWSER=/bin/true "$@")
+    PATH="$HOME_/.npm-global/bin:/usr/local/bin:/usr/bin:/bin" DISABLE_AUTOUPDATER=1 BROWSER=/bin/true \
+    ${CFG:+CLAUDE_CONFIG_DIR="$CFG"} "$@")
 }
 
 pending_pid() {
@@ -68,9 +71,9 @@ cancel() {
 }
 
 status() {
-  echo "agent: $NAME (user $TARGET)"
+  echo "agent: $NAME (user $TARGET, ${CFG:-$HOME_/.claude})"
   as_user "$CLAUDE" auth status --text 2>&1 | grep -v -i -E 'token|key' || true
-  local cred=$HOME_/.claude/.credentials.json
+  local cred=${CFG:-$HOME_/.claude}/.credentials.json
   if [ -f "$cred" ]; then
     python3 -I - "$cred" <<'EOF'
 import json, sys, time
@@ -103,7 +106,7 @@ start() {
     echo "$rc" > "'"$EXITF"'"
   ' _ "$FIFO" runuser -u "$TARGET" -- env -i HOME="$HOME_" USER="$TARGET" LOGNAME="$TARGET" \
       PATH="$HOME_/.npm-global/bin:/usr/local/bin:/usr/bin:/bin" DISABLE_AUTOUPDATER=1 \
-      BROWSER=/bin/true "$CLAUDE" auth login --claudeai \
+      BROWSER=/bin/true ${CFG:+CLAUDE_CONFIG_DIR="$CFG"} "$CLAUDE" auth login --claudeai \
       >"$LOG" 2>&1 </dev/null &
   echo $! > "$PIDF"
   local url="" i

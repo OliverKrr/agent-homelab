@@ -1,0 +1,145 @@
+---
+# firewall: ufw default-deny inbound, an SSH allowlist, optional HTTPS allowlist (also enforced for
+# Docker's published port), and fail2ban on sshd.
+#
+# Rules are added, never pruned: after removing an entry from a list here, delete its rule by hand
+# (`sudo ufw status numbered`, then `sudo ufw delete <n>`).
+- name: Refuse to enable a firewall that would lock out SSH
+  ansible.builtin.assert:
+    that: firewall_ssh_from | length > 0 or firewall_allow_no_ssh | bool
+    fail_msg: >-
+      firewall_ssh_from is empty: enabling ufw would cut this SSH session. Set it, or set
+      firewall_allow_no_ssh: true if you reach the host over a trusted interface (tailscale0).
+
+- name: Install ufw and fail2ban
+  ansible.builtin.apt:
+    name: [ufw, fail2ban, python3-systemd]
+    state: present
+    cache_valid_time: 3600
+
+- name: Fetch Cloudflare's IPv4 ranges
+  ansible.builtin.uri:
+    url: https://www.cloudflare.com/ips-v4
+    return_content: true
+  register: cf_v4
+  check_mode: false
+  when: "'cloudflare' in firewall_https_sources"
+
+- name: Fetch Cloudflare's IPv6 ranges
+  ansible.builtin.uri:
+    url: https://www.cloudflare.com/ips-v6
+    return_content: true
+  register: cf_v6
+  check_mode: false
+  when: "'cloudflare' in firewall_https_sources"
+
+- name: Resolve the HTTPS sources
+  ansible.builtin.set_fact:
+    https_sources: >-
+      {{ (firewall_https_sources | reject('in', ['lan', 'cloudflare']) | list)
+         + ([firewall_lan_subnet] if 'lan' in firewall_https_sources else [])
+         + ((cf_v4.content | default('')).splitlines() | reject('equalto', '') | list)
+         + ((cf_v6.content | default('')).splitlines() | reject('equalto', '') | list) }}
+
+- name: Allow SSH from the allowlist
+  community.general.ufw:
+    rule: allow
+    port: "22"
+    proto: tcp
+    src: "{{ item }}"
+  loop: "{{ firewall_ssh_from }}"
+
+- name: Trust the trusted interfaces
+  community.general.ufw:
+    rule: allow
+    direction: in
+    interface: "{{ item }}"
+  loop: "{{ firewall_trusted_interfaces }}"
+
+- name: Allow HTTPS from the allowlist
+  community.general.ufw:
+    rule: allow
+    port: "443"
+    proto: tcp
+    src: "{{ item }}"
+  loop: "{{ https_sources }}"
+
+- name: Extra rules
+  community.general.ufw:
+    rule: "{{ item.rule }}"
+    port: "{{ item.port | default(omit) }}"
+    proto: "{{ item.proto | default(omit) }}"
+    src: "{{ item.src | default(omit) }}"
+    direction: "{{ item.direction | default(omit) }}"
+    interface: "{{ item.interface | default(omit) }}"
+  loop: "{{ firewall_extra_rules }}"
+
+- name: Enable ufw, deny inbound by default
+  community.general.ufw:
+    state: enabled
+    policy: deny
+    direction: incoming
+
+- name: Is Docker installed?
+  ansible.builtin.stat:
+    path: /usr/bin/dockerd
+  register: dockerd
+
+- name: DOCKER-USER guard for the published 443
+  when: dockerd.stat.exists and https_sources | length > 0
+  block:
+    - name: Install the DOCKER-USER guard script
+      ansible.builtin.template:
+        src: docker-user-guard.sh.j2
+        dest: /usr/local/sbin/docker-user-guard.sh
+        owner: root
+        group: root
+        mode: "0755"
+      vars:
+        https_v4: "{{ https_sources | reject('search', ':') | list }}"
+      register: guard_script
+
+    - name: Install the DOCKER-USER guard unit (reapplied whenever Docker starts)
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/docker-user-guard.service
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by agent-homelab (Ansible), firewall role
+          [Unit]
+          Description=Apply the 443 allowlist to Docker's published port (DOCKER-USER)
+          After=docker.service
+          PartOf=docker.service
+          [Service]
+          Type=oneshot
+          RemainAfterExit=yes
+          ExecStart=/usr/local/sbin/docker-user-guard.sh
+          [Install]
+          WantedBy=docker.service
+      register: guard_unit
+
+    # Restarted here rather than by a handler, so a tag-scoped run applies it too.
+    - name: Enable the DOCKER-USER guard and apply it now
+      ansible.builtin.systemd:
+        name: docker-user-guard
+        enabled: true
+        daemon_reload: true
+        state: "{{ 'restarted' if guard_script.changed or guard_unit.changed else 'started' }}"
+      when: not ansible_check_mode
+
+- name: Configure fail2ban
+  ansible.builtin.template:
+    src: jail.local.j2
+    dest: /etc/fail2ban/jail.local
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart fail2ban
+
+- name: Enable and start fail2ban
+  ansible.builtin.systemd:
+    name: fail2ban
+    enabled: true
+    state: started
+  when: not ansible_check_mode

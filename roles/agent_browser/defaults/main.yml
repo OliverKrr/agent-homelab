@@ -1,0 +1,32 @@
+---
+# Hidden browsers: a Chromium that runs as an agent's own user on a hidden X display, driven by that
+# user's Claude Code through Playwright MCP over DevTools on loopback. Never share one browser
+# between users: DevTools can read every file the browser's user can (file:// URLs).
+#
+# An agent or space picks its browser with `browser: <name>` in claude_agents / claude_spaces; all
+# spaces share the spaces user, so they share its browser.
+#
+# Per browser: units <name>-display (Xvfb), <name>-vnc (x11vnc on loopback), chromium-<name> and
+# chromium-<name>-cdp.socket, which starts Chromium on the first DevTools connection. cdp-guard
+# opens the DevTools ports to the browser's user only and the VNC port to browser_viewer_user only.
+agent_browsers: []
+#  - name: agent          # unit names; what `browser:` refers to
+#    user: agent          # the user that runs it and drives it
+#    display: 2           # X display number, unique
+#    cdp_port: 9223       # DevTools port the agent connects to (socket-activated)
+#    backend_port: 19223  # Chromium's own DevTools port behind the socket proxy
+#    vnc_port: 5902       # loopback VNC of the display, for signing in by hand
+#    width: 1060
+#    height: 860
+
+# The one user allowed onto the VNC ports, typically your admin account: from your laptop,
+# `ssh -L 5902:127.0.0.1:5902 <admin>@<host>`, then point a VNC viewer at localhost:5902 and sign in
+# to what the agent needs. Empty: nobody (the ports are rejected for every user).
+browser_viewer_user: ""
+
+# Each browser's memory limit; a closed browser costs nothing.
+browser_memory_max: 1200M
+
+# Playwright MCP, pinned into each browser user's npm prefix: a session start needs no registry
+# lookup, and an upgrade is a reviewed version bump.
+playwright_mcp_version: "0.0.84"

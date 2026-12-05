@@ -1,0 +1,13 @@
+---
+# healthchecks.io (https://healthchecks.io): each job on the host pings its check when it runs, and
+# healthchecks.io alerts you when a ping is late; that catches the host itself being down, which no
+# mail from the host can. A read-write API key (healthchecks_api_key in secrets.yml) enables two
+# things: the notify role's `host-notify hc-poll` creates and pings the host heartbeat check and
+# turns late checks into mails, and healthchecks-ctl lets an admin session list and change the
+# checks (schedule, timezone, grace, pause) without ever printing a ping URL.
+
+# Optional: keep the checks named <prefix>* on the timezone written in <tz_file>, for jobs that
+# follow someone's local time (a morning routine that should still run at 07:00 when they travel).
+# A path unit runs `healthchecks-ctl sync-tz` whenever the file changes. Empty: off.
+healthchecks_sync_tz_prefix: ""
+healthchecks_sync_tz_file: ""

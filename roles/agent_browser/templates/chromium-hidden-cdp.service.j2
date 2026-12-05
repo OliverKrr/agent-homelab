@@ -1,0 +1,12 @@
+# {{ ansible_managed }} (agent_browser role)
+# Forwards chromium-{{ b.name }}-cdp.socket to Chromium's own DevTools port. BindsTo: it stops with
+# the browser, so the next connection goes back through the socket and starts the browser again.
+[Unit]
+Description=DevTools proxy to {{ b.name }}'s Chromium
+BindsTo=chromium-{{ b.name }}.service
+After=chromium-{{ b.name }}.service
+
+[Service]
+User={{ b.user }}
+Group={{ b.user }}
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:{{ b.backend_port }}

@@ -1,0 +1,17 @@
+---
+- name: Restart cdp-guard
+  ansible.builtin.systemd:
+    name: cdp-guard
+    state: restarted
+    daemon_reload: true
+  when: not ansible_check_mode
+
+# chromium-<name> is PartOf <name>-display, so it restarts with it only when it is running; it
+# starts on demand.
+- name: Restart hidden browsers
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: restarted
+    daemon_reload: true
+  loop: "{{ agent_browsers | map(attribute='name') | product(['-display', '-vnc']) | map('join') | list }}"
+  when: not ansible_check_mode

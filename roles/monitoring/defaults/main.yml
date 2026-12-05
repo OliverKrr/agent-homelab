@@ -1,0 +1,27 @@
+---
+# Two self-healing jobs, each reporting through host-notify (notify role).
+#
+# restart-unhealthy (every 5 min): Docker's restart policy reacts only to a process exiting; a
+# container that is up but wedged stays "unhealthy" forever. This restarts containers whose own
+# healthcheck says unhealthy, so giving a container a healthcheck is the opt-in. When several are
+# unhealthy at once the host is starved, not the containers, and it restarts none.
+monitoring_restart_unhealthy: true
+# Only containers of this Compose project (label com.docker.compose.project); empty: every container.
+monitoring_compose_project: ""
+# This many unhealthy at once counts as a host-wide problem: report, restart nothing.
+monitoring_storm_threshold: 3
+
+# claude-memory-reset: Remote Control servers and browsers only grow while they run. Restarting an
+# idle server loses nothing (open sessions resume with fresh memory); an idle browser is closed and
+# its socket starts it again on next use.
+#   nightly       restart every idle server, close every idle browser
+#   guard         every 10 min, only under memory pressure: the largest idle one
+#   browser-idle  every 5 min: close browsers no client has used for browser_idle_close_min
+monitoring_memory_reset: true
+monitoring_memory_reset_hour: 6    # after the 04:15 Claude Code update
+# A server is idle when no session transcript was written for this long.
+memory_reset_idle_min: 30
+# guard acts when available RAM is below this share AND swap is fuller than this share.
+memory_reset_guard_avail_pct: 15
+memory_reset_guard_swap_pct: 60
+browser_idle_close_min: 30

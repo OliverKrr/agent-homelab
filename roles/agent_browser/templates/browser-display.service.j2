@@ -1,0 +1,19 @@
+# {{ ansible_managed }} (agent_browser role)
+# Hidden X display :{{ b.display }} for {{ b.user }}'s Chromium. A fresh Xauthority cookie on every
+# start, in {{ b.user }}'s private home, so no other user can connect to the display.
+[Unit]
+Description=Hidden X display :{{ b.display }} for {{ b.name }}'s browser
+After=network.target
+
+[Service]
+Type=simple
+User={{ b.user }}
+Group={{ b.user }}
+Environment=HOME={{ b.home }}
+ExecStartPre=/bin/sh -c 'rm -f {{ b.home }}/.Xauthority-browser && xauth -q -f {{ b.home }}/.Xauthority-browser add :{{ b.display }} . "$(mcookie)"'
+ExecStart=/usr/bin/Xvfb :{{ b.display }} -screen 0 {{ b.width | default(1060) }}x{{ b.height | default(860) }}x24 -nolisten tcp -auth {{ b.home }}/.Xauthority-browser
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

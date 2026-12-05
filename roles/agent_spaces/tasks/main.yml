@@ -1,0 +1,245 @@
+---
+# agent_spaces: one Remote Control server per topic, all as the unprivileged spaces user. Needs the
+# agent_host role first (Node, the registry, claude-login, the updater, the log filter).
+#
+# Adding a space: create its private repo (a CLAUDE.md that says what the space is for), add it to
+# claude_spaces, deploy --tags agent_spaces. A space with a repo stops the play at "Deploy keys to
+# register" until its printed key is on the repo with write access; then deploy again and log in
+# with `sudo claude-login -a <name> start`.
+
+- name: Create the unprivileged spaces user (no sudo, no docker)
+  ansible.builtin.user:
+    name: "{{ spaces_user }}"
+    home: "{{ spaces_home }}"
+    shell: /bin/bash
+    create_home: true
+    groups: []
+    append: false
+
+- name: Keep the spaces home private
+  ansible.builtin.file:
+    path: "{{ spaces_home }}"
+    state: directory
+    owner: "{{ spaces_user }}"
+    group: "{{ spaces_user }}"
+    mode: "0750"
+
+- name: Point the spaces user's npm at a per-user prefix
+  ansible.builtin.copy:
+    content: "prefix={{ spaces_home }}/.npm-global\n"
+    dest: "{{ spaces_home }}/.npmrc"
+    owner: "{{ spaces_user }}"
+    group: "{{ spaces_user }}"
+    mode: "0644"
+
+- name: Put the npm prefix on the spaces user's PATH
+  ansible.builtin.lineinfile:
+    path: "{{ spaces_home }}/.profile"
+    line: 'export PATH="$HOME/.npm-global/bin:$PATH"'
+    create: true
+    owner: "{{ spaces_user }}"
+    group: "{{ spaces_user }}"
+    mode: "0644"
+
+- name: Install Claude Code into the spaces user's npm prefix
+  ansible.builtin.command:
+    cmd: npm install -g @anthropic-ai/claude-code
+    creates: "{{ spaces_home }}/.npm-global/bin/claude"
+    chdir: "{{ spaces_home }}"
+  become: true
+  become_user: "{{ spaces_user }}"
+  when: not ansible_check_mode
+
+- name: Set the spaces user's git identity
+  community.general.git_config:
+    name: "{{ item.name }}"
+    value: "{{ item.value }}"
+    scope: global
+  become: true
+  become_user: "{{ spaces_user }}"
+  loop:
+    - { name: user.name, value: "{{ spaces_git_name }}" }
+    - { name: user.email, value: "{{ spaces_git_email }}" }
+    - { name: init.defaultBranch, value: main }
+  when: not ansible_check_mode
+
+- name: Ensure the spaces user's ~/.ssh
+  ansible.builtin.file:
+    path: "{{ spaces_home }}/.ssh"
+    state: directory
+    owner: "{{ spaces_user }}"
+    group: "{{ spaces_user }}"
+    mode: "0700"
+
+# GitHub accepts a deploy key on one repo only, so each space has its own key and a host alias
+# github-<space> that picks it: origin is git@github-<space>:<owner>/<repo>.git.
+- name: Generate each space's deploy key
+  ansible.builtin.command:
+    cmd: >-
+      ssh-keygen -t ed25519 -N '' -C {{ spaces_user }}-{{ item.name }}@{{ inventory_hostname }}
+      -f {{ spaces_home }}/.ssh/{{ item.name }}
+    creates: "{{ spaces_home }}/.ssh/{{ item.name }}"
+  become: true
+  become_user: "{{ spaces_user }}"
+  loop: "{{ spaces_with_repo }}"
+  loop_control: { label: "{{ item.name }}" }
+  when: not ansible_check_mode
+
+- name: SSH host aliases, one per space key
+  ansible.builtin.copy:
+    dest: "{{ spaces_home }}/.ssh/config"
+    owner: "{{ spaces_user }}"
+    group: "{{ spaces_user }}"
+    mode: "0600"
+    content: |
+      # Managed by agent-homelab (Ansible), agent_spaces role; edits are overwritten.
+      {% for s in spaces_with_repo %}
+      Host github-{{ s.name }}
+        HostName github.com
+        User git
+        IdentityFile ~/.ssh/{{ s.name }}
+        IdentitiesOnly yes
+        StrictHostKeyChecking accept-new
+      {% endfor %}
+
+# A key GitHub does not know yet stops the play here, before a space starts without push access.
+- name: Check that each space's deploy key reaches its repo
+  ansible.builtin.command:
+    cmd: "git ls-remote git@github-{{ item.name }}:{{ item.repo }}.git HEAD"  # noqa: command-instead-of-module (a read-only probe)
+  environment:
+    GIT_SSH_COMMAND: "ssh -o BatchMode=yes"
+  become: true
+  become_user: "{{ spaces_user }}"
+  loop: "{{ spaces_with_repo }}"
+  loop_control: { label: "{{ item.name }}" }
+  register: space_remote
+  failed_when: false
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Read the deploy keys GitHub does not accept yet
+  ansible.builtin.command:
+    cmd: "cat {{ spaces_home }}/.ssh/{{ item.item.name }}.pub"
+  loop: "{{ space_remote.results | default([]) }}"
+  loop_control: { label: "{{ item.item.name }}" }
+  register: space_pubkeys
+  changed_when: false
+  when: item.rc is defined and item.rc != 0
+
+- name: Deploy keys to register
+  ansible.builtin.fail:
+    msg: |
+      Add each key as a deploy key WITH write access to its repo (the repo's Settings > Deploy keys,
+      or `gh repo deploy-key add <file> --allow-write -R <repo>`), then deploy --tags agent_spaces again:
+      {% for r in space_pubkeys.results if r.stdout is defined %}
+      {{ r.item.item.repo }}: {{ r.stdout }}
+      {% endfor %}
+  when: space_pubkeys.results | default([]) | selectattr('stdout', 'defined') | list | length > 0
+
+# Cloned once; the space's sessions own the checkout afterwards (commit and push).
+- name: Clone each space's repo
+  ansible.builtin.git:
+    repo: "git@github-{{ item.name }}:{{ item.repo }}.git"
+    dest: "{{ spaces_home }}/{{ item.name }}"
+    version: main
+    update: false
+  become: true
+  become_user: "{{ spaces_user }}"
+  loop: "{{ spaces_with_repo }}"
+  loop_control: { label: "{{ item.name }}" }
+  when: not ansible_check_mode
+
+- name: Create the directory of each space without a repo
+  ansible.builtin.file:
+    path: "{{ spaces_home }}/{{ item.name }}"
+    state: directory
+    owner: "{{ spaces_user }}"
+    group: "{{ spaces_user }}"
+    mode: "0755"
+  loop: "{{ claude_spaces | rejectattr('name', 'in', spaces_with_repo | map(attribute='name') | list) | list }}"
+  loop_control: { label: "{{ item.name }}" }
+
+- name: Autosave leftover work in each space's repo
+  ansible.builtin.cron:
+    name: "claude workspace autosave space {{ item.name }}"
+    minute: "*/30"
+    user: "{{ spaces_user }}"
+    job: "/usr/local/bin/claude-workspace-autosave {{ spaces_home }}/{{ item.name }} >/dev/null 2>&1"
+  loop: "{{ spaces_with_repo }}"
+  loop_control: { label: "{{ item.name }}" }
+
+- name: Register the spaces
+  ansible.builtin.copy:
+    dest: /etc/claude-agents/agents.d/spaces
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by agent-homelab (Ansible), agent_spaces role
+      # name user unit login workdir config_dir cdp_port
+      {% for s in claude_spaces %}
+      {% set cdp = agent_browsers | default([]) | selectattr('name', 'equalto', s.browser | default(''))
+         | map(attribute='cdp_port') | first | default('-', true) %}
+      {% set login = 'required' if s.login_required | default(true) else 'optional' %}
+      {% set cfg = spaces_home ~ '/.claude-spaces/' ~ s.name %}
+      {{ s.name }} {{ spaces_user }} claude-space@{{ s.name }} {{ login }} {{ spaces_home }}/{{ s.name }} {{ cfg }} {{ cdp }}
+      {% endfor %}
+
+- name: Install the claude-space@ unit
+  ansible.builtin.template:
+    src: claude-space@.service.j2
+    dest: /etc/systemd/system/claude-space@.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: space_unit
+
+- name: Log filter drop-in directory for the space units
+  ansible.builtin.file:
+    path: /etc/systemd/system/claude-space@.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Filter the Remote Control status redraw out of the journal
+  ansible.builtin.copy:
+    src: ../../agent_host/files/log-filter.conf
+    dest: /etc/systemd/system/claude-space@.service.d/log-filter.conf
+    owner: root
+    group: root
+    mode: "0644"
+  register: space_filter
+
+- name: Seed each space's trust and consent in its own config dir
+  ansible.builtin.command: /usr/local/sbin/claude-agent-prepare {{ claude_spaces | map(attribute='name') | join(' ') }}
+  register: space_prepare
+  changed_when: space_prepare.stdout | length > 0
+  when: claude_spaces | length > 0 and not ansible_check_mode
+
+# Enabled always, skipped by ExecCondition until logged in. A changed unit restarts a space only
+# when no session is open under it.
+- name: Enable and start each space
+  ansible.builtin.shell: |
+    unit=claude-space@{{ item.name }}
+    systemctl daemon-reload
+    systemctl enable --quiet "$unit"
+    if ! systemctl is-active --quiet "$unit"; then
+      systemctl start "$unit"
+      systemctl is-active --quiet "$unit" && echo started
+      exit 0
+    fi
+    {% if space_unit.changed or space_filter.changed %}
+    pid=$(systemctl show "$unit" -p MainPID --value)
+    if [ "$(pgrep -c -P "$pid" || true)" -eq 0 ]; then systemctl restart "$unit"; echo restarted; fi
+    {% endif %}
+  loop: "{{ claude_spaces }}"
+  loop_control: { label: "{{ item.name }}" }
+  register: space_start
+  changed_when: "'started' in space_start.stdout or 'restarted' in space_start.stdout"
+  when: not ansible_check_mode
+
+- name: Spaces waiting for their login
+  ansible.builtin.debug:
+    msg: "Log a space in with `sudo claude-login -a <name> start`, then `... code`; it starts by itself."
+  when: claude_spaces | length > 0

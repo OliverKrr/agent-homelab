@@ -7,6 +7,12 @@ enable_base: true
 enable_raspberry_pi: false   # true on a Raspberry Pi: memory cgroup + PSI kernel flags
 enable_notify: true
 enable_agent_host: true
+enable_agent_spaces: false
+enable_agent_browser: false
+enable_firewall: false       # mind firewall_ssh_from before turning it on
+enable_tailscale: false
+enable_monitoring: true
+enable_healthchecks: false
 
 # --- base -------------------------------------------------------------------
 base_locale: "en_GB.UTF-8"
@@ -43,3 +49,30 @@ claude_agents:
 # Secrets of your own services the guard should refuse, as [regex, why]:
 # secret_guard_extra_paths:
 #   - ['my-app/credentials\.toml', "my app's API keys"]
+
+# --- agent_spaces -----------------------------------------------------------
+# One Remote Control server per topic, as the unprivileged `spaces` user. repo: a private repo the
+# space commits to through its own deploy key (the deploy prints the key to add); "" = plain dir.
+# claude_spaces:
+#   - { name: garden, repo: "you/space-garden", browser: spaces }
+#   - { name: scratch, repo: "", login_required: false }
+spaces_git_name: "Claude spaces"
+spaces_git_email: "spaces@users.noreply.github.com"
+
+# --- agent_browser ----------------------------------------------------------
+# agent_browsers:
+#   - { name: agent, user: agent, display: 2, cdp_port: 9223, backend_port: 19223, vnc_port: 5902 }
+#   - { name: spaces, user: spaces, display: 3, cdp_port: 9224, backend_port: 19224, vnc_port: 5903 }
+# browser_viewer_user: admin    # your SSH login, the only user allowed onto the VNC ports
+
+# --- firewall ---------------------------------------------------------------
+firewall_lan_subnet: "192.168.1.0/24"
+# firewall_ssh_from: ["192.168.1.0/24"]
+# firewall_https_sources: [lan, cloudflare]   # only if you run a reverse proxy on 443
+
+# --- tailscale --------------------------------------------------------------
+# tailscale_exit_node: true
+# tailscale_advertise_routes: ["192.168.1.0/24"]
+
+# --- monitoring -------------------------------------------------------------
+# monitoring_compose_project: my-stack       # restart only this Compose project's containers
