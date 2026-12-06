@@ -1,0 +1,9 @@
+# Personal and confidential data: readable by the agent, never committed.
+personal/
+
+# Playwright MCP snapshots and logs (pages behind a login can hold personal data)
+.playwright-mcp/
+
+# Build output when the example is built in place
+example/trip-report/web/
+example/trip-report/dist/

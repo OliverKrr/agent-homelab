@@ -1,0 +1,73 @@
+{
+  "lang": "en",
+  "brand": "Highlands 2026",
+  "title": "A week in the Scottish Highlands",
+  "subtitle": "Alex and Sam drive from Inverness to Skye and down through Glen Coe",
+  "updated": "16 May 2026, 21:30",
+  "hero": {"photo": "p003", "caption": "Portree harbour in the evening"},
+  "stats": [["7", "days"], ["~900", "km driven"], ["5", "photo stops"], ["2", "travellers"]],
+  "intro": "Seven days, one small hire car and a lot of single-track road. This page follows us along the way: the solid line is where we have been, the dashed line what is still ahead.",
+  "highlights": [
+    ["Quiraing", "a morning walk above the clouds on Skye"],
+    ["Eilean Donan", "the castle at high tide, almost without visitors"],
+    ["Glen Coe", "the drive in from Rannoch Moor in the rain"]
+  ],
+  "home": {"name": "London", "lat": 51.5074, "lon": -0.1278, "dates": "12 May"},
+  "flights": [
+    {"from": [51.47, -0.4543], "to": [57.5425, -4.0475], "label": "Flight to Inverness", "dates": "12 May", "status": "done"},
+    {"from": [55.95, -3.3725], "to": [51.47, -0.4543], "label": "Flight home", "dates": "18 May", "status": "planned"}
+  ],
+  "stops": [
+    {"name": "Inverness", "dates": "12–13 May", "lat": 57.4778, "lon": -4.2247, "section": "inverness", "status": "done"},
+    {"name": "Portree", "dates": "13–15 May", "lat": 57.4125, "lon": -6.1960, "section": "skye", "status": "done"},
+    {"name": "Fort William", "dates": "15 May", "lat": 56.8198, "lon": -5.1052, "section": "glencoe", "status": "done", "small": true},
+    {"name": "Glencoe", "dates": "15–17 May", "lat": 56.6826, "lon": -5.1023, "section": "glencoe", "status": "today"},
+    {"name": "Stirling", "dates": "17 May", "lat": 56.1165, "lon": -3.9369, "section": "next", "status": "planned"},
+    {"name": "Edinburgh", "dates": "17–18 May", "lat": 55.9533, "lon": -3.1883, "section": "next", "status": "planned"}
+  ],
+  "places": [
+    ["Urquhart Castle, Loch Ness", "13 May", 57.3242, -4.4419, "inverness", ["p001"]],
+    ["Eilean Donan", "13 May", 57.2739, -5.5161, "skye", ["p002"]],
+    ["Portree", "13–15 May", 57.4125, -6.1960, "skye", ["p003"]],
+    ["Quiraing", "14 May", 57.6283, -6.2903, "skye", ["p004"]],
+    ["Glen Coe", "15 May", 56.6667, -5.0500, "glencoe", ["p005"]]
+  ],
+  "sections": [
+    {
+      "id": "inverness", "color": "#1d4ed8", "title": "Inverness & Loch Ness", "dates": "12–13 May",
+      "text": ["We landed in Inverness in sunshine, picked up the car and drove straight down the north shore of <b>Loch Ness</b>."],
+      "impressions": [
+        {"who": "Sam", "date": "12 May", "title": "First evening",
+         "text": "No monster, but the best fish and chips of the trip so far.",
+         "photos": [["p001", "Urquhart Castle above Loch Ness"]]}
+      ]
+    },
+    {
+      "id": "skye", "color": "#0f766e", "title": "Isle of Skye", "dates": "13–15 May",
+      "text": ["Over the bridge to Skye, two nights in Portree and an early start for the Quiraing."],
+      "photos": [["p002", "Eilean Donan on the way to the bridge"]],
+      "impressions": [
+        {"who": "Alex", "date": "14 May", "title": "Above the clouds",
+         "text": "We started at seven and had the ridge to ourselves for an hour.",
+         "links": [["https://www.openstreetmap.org/#map=14/57.6283/-6.2903", "Quiraing on OpenStreetMap", "the loop we walked"]],
+         "photos": [["p004", "Quiraing in the morning"], ["p003", "Portree harbour"]],
+         "videos": [["v001", "Wind on the ridge (placeholder clip)"]]}
+      ]
+    },
+    {
+      "id": "glencoe", "color": "#7c3aed", "title": "Glen Coe", "dates": "15–17 May",
+      "text": ["South past Fort William into Glen Coe, where the weather turned and the valley looked even better for it."],
+      "impressions": [
+        {"who": "Sam", "date": "15 May", "title": "Rain on Rannoch Moor",
+         "text": "Wipers on full for an hour, then the clouds lifted right at the viewpoint.",
+         "photos": [["p005", "Glen Coe after the rain"]]}
+      ],
+      "links": [["https://www.openstreetmap.org/#map=12/56.67/-5.05", "Glen Coe on OpenStreetMap", "map of the valley"]]
+    },
+    {
+      "id": "next", "color": "#c2410c", "title": "What's next", "dates": "17–18 May", "nomap": true,
+      "list": [["Stirling", "castle and a late lunch on the way south"], ["Edinburgh", "one night, then the flight home"]],
+      "note": "Plans may still change with the weather."
+    }
+  ]
+}

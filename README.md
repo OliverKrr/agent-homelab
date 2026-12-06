@@ -115,6 +115,10 @@ why, and where the blueprint handles it.
 [templates-for-your-repos/space/](templates-for-your-repos/space/README.md) is the starting point for
 a space's private repo: a `CLAUDE.md` with browser and personal-data rules, and a small knowledge
 base the space keeps itself.
+[templates-for-your-repos/trip-planner/](templates-for-your-repos/trip-planner/README.md) is a space
+for planning one trip: rules for booking proposals and personal data, a knowledge base for closures
+and seasonal traps, and a static travel report with a map for family and friends (a fictional
+example trip included).
 
 ## Development
 
