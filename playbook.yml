@@ -28,9 +28,6 @@
     - role: agent_browser
       tags: [agent_browser]
       when: enable_agent_browser | default(false)
-    - role: firewall
-      tags: [firewall]
-      when: enable_firewall | default(false)
     - role: tailscale
       tags: [tailscale]
       when: enable_tailscale | default(false)
@@ -40,3 +37,7 @@
     - role: healthchecks
       tags: [healthchecks]
       when: enable_healthchecks | default(false)
+    # Last: by now SSH over Tailscale works, so an allowlist mistake leaves a way back in.
+    - role: firewall
+      tags: [firewall]
+      when: enable_firewall | default(false)

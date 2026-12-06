@@ -24,6 +24,7 @@
     group: root
     mode: "0600"
   no_log: true
+  diff: false
   when: healthchecks_api_key | default('') | length > 0
 
 - name: Timezone sync

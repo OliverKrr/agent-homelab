@@ -51,12 +51,13 @@ What you get:
 | `agent_host` | Node.js, Claude Code per agent user, managed settings and the secret guard, the Remote Control units, nightly updater, `claude-login`, workspace autosave | on |
 | `agent_spaces` | the `spaces` user and one `claude-space@<name>` server per entry of `claude_spaces`, each with its own login, repo and deploy key | off |
 | `agent_browser` | a hidden, socket-activated Chromium per agent user, the cdp-guard nftables table, Playwright MCP | off |
-| `firewall` | ufw default-deny, SSH and HTTPS allowlists, the DOCKER-USER guard, fail2ban | off |
 | `tailscale` | Tailscale with a tagged join, optional exit node and subnet routes | off |
 | `monitoring` | `restart-unhealthy` with a storm guard, `claude-memory-reset` for idle servers and browsers | on |
 | `healthchecks` | `healthchecks-ctl` and the API key the host heartbeat needs, optional timezone sync | off |
+| `firewall` | ufw default-deny, SSH and HTTPS allowlists, the DOCKER-USER guard, fail2ban | off |
 
-Roles run in the order of this table; `agent_browser` comes after the roles that create its users.
+Roles run in the order of this table: `agent_browser` after the roles that create its users, and
+`firewall` last, once SSH over Tailscale works.
 
 ## Quick start
 
@@ -73,18 +74,20 @@ just check                                             # dry run with diff
 just deploy
 ```
 
-Then, once per agent, the login that cannot be automated (the playbook prints these steps too):
+If your admin login needs a password for sudo, add `-K` (`just deploy -K`). Without a vault yet,
+`ansible-vault encrypt` asks for a new password; put the same one in `.vaultpw` first
+(`chmod 600 .vaultpw`) so `just` can read it.
+
+Then log each agent in to claude.ai, once (the playbook seeds the workspace trust and the Remote
+Control consent, so no terminal session as the agent is needed):
 
 ```sh
-sudo -iu agent
-cd ~/workspace && claude        # /login, accept the workspace trust dialog, exit
-claude remote-control --name homelab-agent --spawn same-dir
-                                # answer "Enable Remote Control?" with y, Ctrl+C once connected
-exit
-sudo systemctl start claude-remote-control-agent
+sudo claude-login -a agent start                          # prints a sign-in URL
+printf '%s\n' '<code>' | sudo claude-login -a agent code   # the code the page shows; starts the unit
 ```
 
-The host now appears as a device in the Claude app.
+The host now appears as a device in the Claude app. With an agent from your phone,
+`.claude/skills/setup-agent-homelab` walks an agent on your control machine through all of this.
 
 ## Day to day
 
@@ -99,6 +102,19 @@ The host now appears as a device in the Claude app.
 | What holds the memory | `sudo claude-memory-reset status` |
 | List the healthchecks.io checks | `sudo healthchecks-ctl list` |
 | Run one role | `just deploy --tags agent_host` |
+
+## Lessons
+
+[docs/lessons/](docs/lessons/README.md) holds what running this took to learn: Docker publishing
+past ufw, Claude Code logins that die after 30 days, browsers that expose their user's files over
+DevTools, a firewall that silently drops the tailnet, and about forty more. Each says what you see,
+why, and where the blueprint handles it.
+
+## Your own repos
+
+[templates-for-your-repos/space/](templates-for-your-repos/space/README.md) is the starting point for
+a space's private repo: a `CLAUDE.md` with browser and personal-data rules, and a small knowledge
+base the space keeps itself.
 
 ## Development
 

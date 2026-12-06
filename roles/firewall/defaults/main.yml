@@ -14,8 +14,10 @@ firewall_allow_no_ssh: false
 firewall_trusted_interfaces: [tailscale0]
 
 # HTTPS (443/tcp) for a reverse proxy, if you run one. Entries are CIDRs, or the words "lan"
-# (firewall_lan_subnet) and "cloudflare" (Cloudflare's published ranges, fetched at deploy time,
-# for an origin behind Cloudflare's proxy). Empty: 443 stays closed.
+# (firewall_lan_subnet) and "cloudflare" (Cloudflare's published ranges, fetched at deploy time).
+# Empty: 443 stays closed. To publish a site, prefer a Cloudflare Tunnel: cloudflared dials out, so
+# 443 needs no internet-facing allow at all ([lan] at most) and the host needs no port forward or
+# public address. "cloudflare" is for a proxied origin reached through a router port forward.
 firewall_https_sources: []
 
 # Docker publishes ports with DNAT, so IPv4 connections to a published port pass FORWARD and never

@@ -1,0 +1,66 @@
+# Lessons
+
+What running Claude Code agents on a home server taught, one finding per section: what you see,
+why it happens, what to do, and which role of this blueprint handles it. Most of these failed
+silently, so they are worth reading before you change the matching role.
+
+## Docker
+
+- [Docker's published ports skip ufw over IPv4](docker.md#dockers-published-ports-skip-ufw-over-ipv4)
+- [`docker compose restart` never applies `.env` changes](docker.md#docker-compose-restart-never-applies-env-changes)
+- [A wedged but running container is never restarted](docker.md#a-wedged-but-running-container-is-never-restarted)
+- [When many containers turn unhealthy at once, the host is the problem](docker.md#when-many-containers-turn-unhealthy-at-once-the-host-is-the-problem)
+- [Containers can end up sharing a MAC address while every healthcheck stays green](docker.md#containers-can-end-up-sharing-a-mac-address-while-every-healthcheck-stays-green)
+- [A Dockerfile `VOLUME` on baked-in content freezes it across rebuilds](docker.md#a-dockerfile-volume-on-baked-in-content-freezes-it-across-rebuilds)
+- [One shared network lets every service reach unauthenticated backends](docker.md#one-shared-network-lets-every-service-reach-unauthenticated-backends)
+- [nginx takes the first matching regex location, so deny rules go above `\.php$`](docker.md#nginx-takes-the-first-matching-regex-location-so-deny-rules-go-above-php)
+- [A container's swap limit decays to unlimited minutes after it starts](docker.md#a-containers-swap-limit-decays-to-unlimited-minutes-after-it-starts)
+- [A swap cap does not protect a container's code pages](docker.md#a-swap-cap-does-not-protect-a-containers-code-pages)
+
+## Ansible
+
+- [`--skip-tags always` also skips the handler flush](ansible.md#--skip-tags-always-also-skips-the-handler-flush)
+- [A bash `${#array[@]}` in a `.j2` template breaks Jinja](ansible.md#a-bash-array-in-a-j2-template-breaks-jinja)
+- [`backup: true` fails on a vfat boot partition](ansible.md#backup-true-fails-on-a-vfat-boot-partition)
+- [`ansible_managed` exists only in templates](ansible.md#ansible_managed-exists-only-in-templates)
+
+## Debian and Raspberry Pi OS
+
+- [unattended-upgrades can match nothing for weeks while every run succeeds](debian.md#unattended-upgrades-can-match-nothing-for-weeks-while-every-run-succeeds)
+- [Debian's cron ignores `CRON_TZ`](debian.md#debians-cron-ignores-cron_tz)
+- [fail2ban dies on a duplicate option and stays failed while enabled](debian.md#fail2ban-dies-on-a-duplicate-option-and-stays-failed-while-enabled)
+- [nginx behind Docker's NAT logs the bridge address as every client](debian.md#nginx-behind-dockers-nat-logs-the-bridge-address-as-every-client)
+- [Raspberry Pi OS ships the memory cgroup controller disabled, so `mem_limit` is ignored](debian.md#raspberry-pi-os-ships-the-memory-cgroup-controller-disabled-so-mem_limit-is-ignored)
+- [A memory stall never trips the hardware watchdog; earlyoom does](debian.md#a-memory-stall-never-trips-the-hardware-watchdog-earlyoom-does)
+
+## Network
+
+- [Publish a site through a Cloudflare Tunnel instead of a port forward](network.md#publish-a-site-through-a-cloudflare-tunnel-instead-of-a-port-forward)
+- [The dashboard creates a tunnel CNAME only where no record exists](network.md#the-dashboard-creates-a-tunnel-cname-only-where-no-record-exists)
+- [Prove a host uses the tunnel with cloudflared's request counter](network.md#prove-a-host-uses-the-tunnel-with-cloudflareds-request-counter)
+- [A resolver caches an early NXDOMAIN for a new name](network.md#a-resolver-caches-an-early-nxdomain-for-a-new-name)
+- [Server-sent events stream through cloudflared without changing its settings](network.md#server-sent-events-stream-through-cloudflared-without-changing-its-settings)
+- [Tailscale reaches a host on a line without a public IPv4](network.md#tailscale-reaches-a-host-on-a-line-without-a-public-ipv4)
+- [ufw drops tailnet traffic unless it trusts `tailscale0`](network.md#ufw-drops-tailnet-traffic-unless-it-trusts-tailscale0)
+- [Trust an identity header only on a port that only the proxy's user can reach](network.md#trust-an-identity-header-only-on-a-port-that-only-the-proxys-user-can-reach)
+
+## Claude Code hosting
+
+- [A claude.ai login dies about 30 days after it was made, and refreshes do not extend it](claude-code-hosting.md#a-claudeai-login-dies-about-30-days-after-it-was-made-and-refreshes-do-not-extend-it)
+- [Two concurrent token refreshes on one login kill it](claude-code-hosting.md#two-concurrent-token-refreshes-on-one-login-kill-it)
+- [Workspace trust is per directory, and an untrusted workspace only shows as `activating`](claude-code-hosting.md#workspace-trust-is-per-directory-and-an-untrusted-workspace-only-shows-as-activating)
+- [`NoNewPrivileges` on the Remote Control unit breaks `crontab`](claude-code-hosting.md#nonewprivileges-on-the-remote-control-unit-breaks-crontab)
+- [A managed-settings hook reaches every running session at once](claude-code-hosting.md#a-managed-settings-hook-reaches-every-running-session-at-once)
+- [Headless `claude -p` reads piped stdin into its prompt](claude-code-hosting.md#headless-claude--p-reads-piped-stdin-into-its-prompt)
+- [Headless runs refuse writes under `.claude`](claude-code-hosting.md#headless-runs-refuse-writes-under-claude)
+- [A skill fires on a headless or Remote Control host only when it is model-invocable](claude-code-hosting.md#a-skill-fires-on-a-headless-or-remote-control-host-only-when-it-is-model-invocable)
+- [Idle Remote Control servers and browsers only grow, so restart them](claude-code-hosting.md#idle-remote-control-servers-and-browsers-only-grow-so-restart-them)
+- [DevTools on a browser shared with another user exposes that user's files](claude-code-hosting.md#devtools-on-a-browser-shared-with-another-user-exposes-that-users-files)
+- [Close idle browsers by DevTools commands received, not by traffic](claude-code-hosting.md#close-idle-browsers-by-devtools-commands-received-not-by-traffic)
+- [Start browsers on demand through a socket unit](claude-code-hosting.md#start-browsers-on-demand-through-a-socket-unit)
+
+## Supply chain
+
+- [Use one 3-day cooldown on every automatic update path](supply-chain.md#use-one-3-day-cooldown-on-every-automatic-update-path)
+- [A verified security fix may skip the cooldown after 24 hours](supply-chain.md#a-verified-security-fix-may-skip-the-cooldown-after-24-hours)
+- [Build-time base images escape the cooldown](supply-chain.md#build-time-base-images-escape-the-cooldown)

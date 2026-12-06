@@ -1,0 +1,67 @@
+# Debian and Raspberry Pi OS lessons
+
+Host-level traps on Debian 13 and Raspberry Pi OS. The common thread: a service that is installed,
+enabled and quiet is not necessarily doing its job.
+
+## unattended-upgrades can match nothing for weeks while every run succeeds
+
+Hundreds of packages pending, dozens of them security fixes, on a host whose nightly run exits 0 and
+logs "No packages found that can be upgraded unattended". The stock
+`Allowed-Origins { "${distro_id}:${distro_codename}"; }` expands to `a=<codename>`, but `a=` is the
+archive, and on Raspberry Pi OS the archive is `stable` while `trixie` is only the codename (`n=`).
+Read the real origins with `apt-cache policy`, match with `Origins-Pattern` on `codename=` (and add
+the Raspberry Pi archive, which ships the kernel and firmware), and confirm with the
+"Allowed origins are:" line of `unattended-upgrade --dry-run -v`. A mail on change cannot catch this
+failure, since nothing changes; a pending-package count can.
+
+In the blueprint: the `base` role's `upgrades.yml`, and `unattended-upgrades-check.sh`, a daily
+watchdog that grades log age, the service result and the pending count and reports to healthchecks.io.
+
+## Debian's cron ignores `CRON_TZ`
+
+A crontab that sets `CRON_TZ=America/New_York` still fires in the system timezone: Debian's cron does
+not implement it, as its crontab(5) says. Schedules therefore follow the host's timezone, daylight
+saving included. Set the timezone you want with `timedatectl` and leave `CRON_TZ` out, and remember
+that changing the host timezone moves every cron line.
+
+## fail2ban dies on a duplicate option and stays failed while enabled
+
+`fail2ban-client status` says `Failed to access socket path`: `is-enabled` is `enabled`,
+`is-active` is `failed`, and the host has had no brute-force protection for months. A `jail.local`
+made as a full copy of `jail.conf` with edits carried the same option twice in `[DEFAULT]`; fail2ban
+1.1 treats that as fatal, where older versions silently took the last value. A restart handler still
+reports success, because systemd accepted the restart. Keep `jail.local` to the options that differ,
+and check liveness with `systemctl is-active` plus a non-zero jail count; to prove a jail works, look
+for a non-zero `Total banned`.
+
+In the blueprint: the `firewall` role's minimal `jail.local.j2`.
+
+## nginx behind Docker's NAT logs the bridge address as every client
+
+Every access-log line shows the same client, the Docker bridge gateway, so every nginx-fed fail2ban
+jail stays at `Total banned: 0` and a per-client `limit_req` becomes one bucket shared by the whole
+internet. With a published port the TCP peer nginx sees is the bridge, so `set_real_ip_from` listing
+only the CDN's ranges never matches. Add the bridge range (`172.16.0.0/12`) to `set_real_ip_from`.
+Behind a CDN or tunnel, host-firewall bans block nothing anyway, since traffic arrives from the
+proxy: enforce at the CDN or in nginx. To spot it: `awk '{print $1}' access.log | sort | uniq -c`.
+
+## Raspberry Pi OS ships the memory cgroup controller disabled, so `mem_limit` is ignored
+
+`docker info` warns "No memory limit support", `docker inspect` shows `Memory=0` for a container
+with `mem_limit`, and `docker stats` reports `0B / 0B`: no error anywhere. `cgroup_disable=memory`
+comes from the device tree's boot arguments, not `cmdline.txt`; the firmware puts `cmdline.txt` last
+and the last flag wins, so append `cgroup_enable=memory` (the older `cgroup_memory=1` is gone from
+recent kernels). It needs a reboot, and a container's limit is fixed at creation, so recreate the
+containers afterwards and verify in `memory.max` under `/sys/fs/cgroup`.
+
+In the blueprint: the `raspberry_pi` role (also turns on `psi=1`).
+
+## A memory stall never trips the hardware watchdog; earlyoom does
+
+A small host that filled RAM and swap stayed unreachable for hours (SSH, VPN and agents gone) until
+someone pulled the plug. The hardware watchdog never fired, because systemd kept feeding it while
+everything else stalled. earlyoom kills the largest process early, at a few percent of available RAM
+and free swap; tell it to prefer the things that grow (Claude, Chromium) and to avoid databases,
+Docker, SSH and the VPN.
+
+In the blueprint: earlyoom with a kill mailer in the `base` role (`memory.yml`).

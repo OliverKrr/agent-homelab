@@ -1,0 +1,53 @@
+# Read-only checks per role
+
+Run each over `ssh <admin>@<host>`, after the role's deploy. Each line says what passes. None of
+them changes the host or prints a secret. `systemctl` runs under `sudo`, so the checks also work on
+a host without a user D-Bus session.
+
+## base
+- `sudo systemctl is-active earlyoom` → `active`.
+- `sudo systemctl is-enabled unattended-upgrades` → `enabled`.
+- With `base_docker`: `sudo docker info --format '{{.ServerVersion}}'` prints a version.
+
+## raspberry_pi
+- `grep -o 'cgroup_enable=memory' /boot/firmware/cmdline.txt` prints the flag; it takes effect at
+  the next boot, after which `cat /sys/fs/cgroup/cgroup.controllers` lists `memory`.
+
+## notify
+- `sudo host-notify test` → exit 0 and `3 test mails handed to the relay`; then ask the person
+  whether they arrived. On a failure, `sudo tail -5 /var/log/msmtp.log` names the relay's answer
+  (535: the relay refused the user or password).
+
+## agent_host
+- Per agent: `sudo systemctl show claude-remote-control-<name> -p ActiveState,ConditionResult` →
+  `inactive` with `ConditionResult=no` before the login (the unit waits for one), `active` after.
+- `sudo claude-login -a <name> status` → "no credentials file" before the login.
+- The secret guard is wired: `sudo python3 -c "import json; print(json.load(open('/etc/claude-code/managed-settings.json'))['hooks'])"`
+  names `/etc/claude-code/secret-guard.py`.
+- `sudo -iu <user> claude --version` prints a version.
+
+## agent_spaces
+- `cat /etc/claude-agents/agents.d/spaces` lists one row per space.
+- Per space: `sudo systemctl is-enabled claude-space@<name>` → `enabled`.
+
+## agent_browser
+- `sudo systemctl is-active cdp-guard <name>-display <name>-vnc chromium-<name>-cdp.socket` → all
+  `active`; `chromium-<name>` stays `inactive` until first use.
+- `sudo -u <user> curl -s -m 30 http://127.0.0.1:<cdp_port>/json/version` prints a `"Browser"`
+  line (this starts the browser); the same as any other user prints nothing.
+- `sudo nft list table inet cdp_guard` shows one rule per port.
+
+## firewall
+- `sudo ufw status` → `Status: active` with the SSH allow; `sudo systemctl is-active fail2ban` → `active`.
+- A fresh SSH login from the admin's machine succeeds.
+
+## tailscale
+- `tailscale status` shows the host once joined; before that, the join command from step 7.
+
+## monitoring
+- `sudo claude-memory-reset status` prints a table (empty before any agent runs).
+- `sudo crontab -l | grep -c '^#Ansible: \(claude memory reset\|claude browser idle\|restart unhealthy\)'`
+  → 4 (3 with `monitoring_restart_unhealthy: false`).
+
+## healthchecks
+- `sudo healthchecks-ctl status` → `key ok (read-write)`; without a key it says how to add one.

@@ -18,6 +18,18 @@
 # The backup is hand-rolled because `backup: true` fails here: /boot/firmware is vfat, and
 # Ansible's backup name holds ':' and '@', which FAT rejects. It fails before writing, so the file
 # survives, but the change never applies either. `creates:` keeps the pristine copy.
+- name: Check that this is a Raspberry Pi boot partition
+  ansible.builtin.stat:
+    path: "{{ raspberry_pi_cmdline }}"
+  register: pi_cmdline
+
+- name: Stop unless the kernel cmdline is where Raspberry Pi OS keeps it
+  ansible.builtin.assert:
+    that: pi_cmdline.stat.exists
+    fail_msg: >-
+      {{ raspberry_pi_cmdline }} does not exist: this role is for Raspberry Pi OS (Bookworm or later).
+      On another image set raspberry_pi_cmdline to its kernel cmdline file, or enable_raspberry_pi: false.
+
 - name: Back up the kernel cmdline once (vfat-safe file name)
   ansible.builtin.command:
     cmd: cp {{ raspberry_pi_cmdline }} {{ raspberry_pi_cmdline | regex_replace('\.txt$', '.bak') }}

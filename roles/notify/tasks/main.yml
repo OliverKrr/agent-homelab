@@ -18,6 +18,7 @@
       - smtp_password is defined
     fail_msg: "Set alert_email_to, smtp_host and smtp_user in group_vars/all.yml and smtp_password in secrets.yml"
 
+# diff: false, because the file holds the relay password and `--check --diff` would print it.
 - name: Write the msmtp config
   ansible.builtin.template:
     src: msmtprc.j2
@@ -25,6 +26,7 @@
     owner: root
     group: root
     mode: "0600"
+  diff: false
 
 - name: Ensure the msmtp log exists
   ansible.builtin.file:

@@ -491,9 +491,15 @@ def cmd_test(c: dict) -> None:
            "source": "restart-unhealthy", "details": "(sample details)"}
     three = {"level": "green", "key": "t3", "title": "nginx updated (TEST)", "ts": time.time(),
              "impact": "Closes a published CVE.", "action": "None.", "source": "cve-watch"}
-    send_mail(c, *compose([one], c))
-    send_mail(c, *compose([one, two], c))
-    send_mail(c, *compose([three, dict(two, level="green", title="Resolved: disk almost full (TEST)")], c, digest=True))
+    sent = [send_mail(c, *compose([one], c)),
+            send_mail(c, *compose([one, two], c)),
+            send_mail(c, *compose([three, dict(two, level="green", title="Resolved: disk almost full (TEST)")],
+                                  c, digest=True))]
+    if not all(sent):
+        print(f"{sent.count(False)} of 3 test mails failed; /var/log/msmtp.log has the relay's answer",
+              file=sys.stderr)
+        sys.exit(1)
+    print("3 test mails handed to the relay; check the inbox")
 
 
 def main() -> None:

@@ -3,7 +3,8 @@
 # Docker's published port), and fail2ban on sshd.
 #
 # Rules are added, never pruned: after removing an entry from a list here, delete its rule by hand
-# (`sudo ufw status numbered`, then `sudo ufw delete <n>`).
+# (`sudo ufw status numbered`, then `sudo ufw delete <n>`). Moving from "cloudflare" to a tunnel
+# leaves one allow per Cloudflare range behind until you delete them.
 - name: Refuse to enable a firewall that would lock out SSH
   ansible.builtin.assert:
     that: firewall_ssh_from | length > 0 or firewall_allow_no_ssh | bool

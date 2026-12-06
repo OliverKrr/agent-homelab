@@ -1,0 +1,5 @@
+# Personal and confidential data: readable by the agent, never committed.
+personal/
+
+# Playwright MCP snapshots and logs (pages behind a login can hold personal data)
+.playwright-mcp/

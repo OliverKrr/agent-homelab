@@ -5,6 +5,20 @@
 # Why each browser runs as its agent's own user: DevTools on a browser can read every file its user
 # can (file:// URLs) and write downloads wherever that user can, so a browser shared with an admin
 # account would hand the agent the admin's files. Sign in only the accounts that agent needs.
+- name: Check the browser list
+  ansible.builtin.assert:
+    that:
+      - agent_browsers | map(attribute='user') | unique | length == agent_browsers | length
+      - agent_browsers | map(attribute='display') | unique | length == agent_browsers | length
+    fail_msg: "Each browser needs a user and a display of its own (a shared browser shares its user's files)."
+
+- name: Without a viewer, nobody can sign a browser in
+  ansible.builtin.debug:
+    msg: >-
+      browser_viewer_user is empty, so the VNC ports reject everyone and no site can be signed in by
+      hand. Set it to your SSH login to open them through an SSH tunnel.
+  when: agent_browsers | length > 0 and browser_viewer_user | length == 0
+
 - name: Install Chromium, the hidden display and the VNC server
   ansible.builtin.apt:
     name: [chromium, xvfb, xauth, x11vnc, curl, nftables]

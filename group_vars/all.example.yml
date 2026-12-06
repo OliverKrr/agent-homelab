@@ -16,7 +16,7 @@ enable_healthchecks: false
 
 # --- base -------------------------------------------------------------------
 base_locale: "en_GB.UTF-8"
-base_docker: true
+base_docker: true            # Docker and the compose plugin; false if no containers run here
 # On a Raspberry Pi, also take the kernel, firmware and Chromium updates unattended:
 # unattended_extra_origins:
 #   - "site=deb.nodesource.com"
@@ -28,8 +28,10 @@ alert_email_to: "you@example.com"
 smtp_host: "smtp.example.com"
 smtp_port: 587
 smtp_user: "homelab@example.com"
+smtp_from: "homelab@example.com"   # Gmail: your address; the relay rewrites anything else
 notify_home_tz: "Europe/London"
 notify_digest_hour: 7
+notify_admin_hint: "your admin agent"   # who the mails tell you to ask, e.g. "the admin space"
 
 # --- agent_host -------------------------------------------------------------
 nodejs_major: 24
@@ -71,6 +73,7 @@ firewall_lan_subnet: "192.168.1.0/24"
 # firewall_https_sources: [lan, cloudflare]   # only if you run a reverse proxy on 443
 
 # --- tailscale --------------------------------------------------------------
+tailscale_tags: ["tag:server"]     # must exist in your tailnet policy's tagOwners
 # tailscale_exit_node: true
 # tailscale_advertise_routes: ["192.168.1.0/24"]
 
