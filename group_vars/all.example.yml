@@ -11,6 +11,7 @@ enable_agent_spaces: false
 enable_agent_browser: false
 enable_firewall: false       # mind firewall_ssh_from before turning it on
 enable_tailscale: false
+enable_cloudflare_tunnel: false   # publish a site without a port forward
 enable_monitoring: true
 enable_healthchecks: false
 
@@ -70,12 +71,17 @@ spaces_git_email: "spaces@users.noreply.github.com"
 # --- firewall ---------------------------------------------------------------
 firewall_lan_subnet: "192.168.1.0/24"
 # firewall_ssh_from: ["192.168.1.0/24"]
-# firewall_https_sources: [lan, cloudflare]   # only if you run a reverse proxy on 443
+# firewall_https_sources: [lan]   # only if you run a reverse proxy on 443; a tunnel needs no more
 
 # --- tailscale --------------------------------------------------------------
 tailscale_tags: ["tag:server"]     # must exist in your tailnet policy's tagOwners
 # tailscale_exit_node: true
 # tailscale_advertise_routes: ["192.168.1.0/24"]
+
+# --- cloudflare_tunnel ------------------------------------------------------
+# The token goes into secrets.yml; the public hostnames are set in the Cloudflare dashboard.
+# cloudflare_tunnel_origin_ca: true          # Origin CA root for https:// origins
+# cloudflare_tunnel_unattended_upgrades: true
 
 # --- monitoring -------------------------------------------------------------
 # monitoring_compose_project: my-stack       # restart only this Compose project's containers

@@ -1,0 +1,25 @@
+---
+# Cloudflare Tunnel: publish a site from this host without a port forward, an open inbound port or a
+# public address. cloudflared dials out to Cloudflare and forwards each public hostname to a local
+# service. The tunnel and its hostnames are made in the Cloudflare dashboard (remotely managed);
+# this role installs cloudflared and runs it with the tunnel's token.
+
+# The token comes from secrets.yml (cloudflare_tunnel_token). Empty: cloudflared is installed but
+# not started, and the play says where to get the token.
+# cloudflare_tunnel_token: ""
+
+# Where cloudflared serves its metrics and /ready, for the checks and for counting requests.
+# Loopback only: the metrics name your hostnames.
+cloudflare_tunnel_metrics: "127.0.0.1:20241"
+
+# Put Cloudflare's Origin CA root at /etc/cloudflared/origin_ca_rsa_root.pem, so a hostname whose
+# service is https:// can verify an Origin certificate (dashboard: the route's TLS settings,
+# "CA Pool" set to that path) instead of turning verification off.
+cloudflare_tunnel_origin_ca: true
+
+# Let unattended-upgrades install cloudflared updates from pkg.cloudflare.com. A path unit restarts
+# the tunnel when the binary changes.
+cloudflare_tunnel_unattended_upgrades: true
+
+# Memory cap for the cloudflared service.
+cloudflare_tunnel_memory_max: 256M

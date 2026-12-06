@@ -1,0 +1,33 @@
+# Managed by agent-homelab (Ansible), cloudflare_tunnel role; edits are overwritten.
+# Cloudflare Tunnel, remotely managed: the routes live in the Cloudflare dashboard. The token is
+# read from a root-only file; the process runs as a throwaway user with no capabilities.
+[Unit]
+Description=Cloudflare Tunnel (cloudflared)
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/etc/cloudflared/tunnel.env
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/cloudflared/tunnel.env
+ExecStart=/usr/bin/cloudflared --no-autoupdate tunnel --metrics {{ cloudflare_tunnel_metrics }} run
+Restart=on-failure
+RestartSec=10s
+DynamicUser=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryMax={{ cloudflare_tunnel_memory_max }}
+
+[Install]
+WantedBy=multi-user.target

@@ -32,6 +32,7 @@ checks.
    | a Raspberry Pi | `enable_raspberry_pi` only when `/boot/firmware/cmdline.txt` exists |
    | no containers | `base_docker: false`, `enable_monitoring` keeps only the memory reset |
    | reach it from outside home | `enable_tailscale`; `enable_firewall` only after Tailscale works (step 6) |
+   | publish a site from it | `enable_cloudflare_tunnel`, `firewall_https_sources` at `[lan]` at most |
 
 3. **Write the local files.** `cp inventory.example.ini inventory.ini` and
    `cp group_vars/all.example.yml group_vars/all.yml`, then fill them from steps 1-2; every port,
@@ -67,6 +68,9 @@ checks.
      `just deploy --tags <role>` again;
    - Tailscale without an auth key: `sudo tailscale up --advertise-tags=<tags> --hostname=<host>`
      and the URL it prints; exit node or routes: approve them in the admin console;
+   - a tunnel: create it in the Cloudflare dashboard (Zero Trust, Networks, Tunnels), put its token
+     into `secrets.yml` with `just edit-secrets`, `just deploy --tags cloudflare_tunnel`, then add a
+     public hostname per site pointing at the local service;
    - each browser: `ssh -L <vnc_port>:127.0.0.1:<vnc_port> <admin>@<host>`, a VNC viewer on
      `localhost:<vnc_port>`, and signing in to the sites that agent needs;
    - with `enable_raspberry_pi`: a reboot when convenient (the kernel flags apply at boot);
@@ -82,6 +86,8 @@ checks.
   the account), with `smtp_host: smtp.gmail.com`, port 587.
 - `tailscale_authkey`: optional; admin console, Settings, Keys, a tagged auth key with the tags in
   `tailscale_tags`. Empty: the person joins by hand in step 7.
+- `cloudflare_tunnel_token`: optional at first; the tunnel's token from the dashboard, the long
+  string in its install command. Empty: cloudflared is installed and waits (step 7).
 - `healthchecks_api_key`: a read-write API key of their healthchecks.io project (Settings, API
   Access).
 

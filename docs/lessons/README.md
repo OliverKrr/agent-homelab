@@ -36,6 +36,7 @@ silently, so they are worth reading before you change the matching role.
 ## Network
 
 - [Publish a site through a Cloudflare Tunnel instead of a port forward](network.md#publish-a-site-through-a-cloudflare-tunnel-instead-of-a-port-forward)
+- [Keep the tunnel token off cloudflared's command line](network.md#keep-the-tunnel-token-off-cloudflareds-command-line)
 - [The dashboard creates a tunnel CNAME only where no record exists](network.md#the-dashboard-creates-a-tunnel-cname-only-where-no-record-exists)
 - [Prove a host uses the tunnel with cloudflared's request counter](network.md#prove-a-host-uses-the-tunnel-with-cloudflareds-request-counter)
 - [A resolver caches an early NXDOMAIN for a new name](network.md#a-resolver-caches-an-early-nxdomain-for-a-new-name)

@@ -44,6 +44,16 @@ a host without a user D-Bus session.
 ## tailscale
 - `tailscale status` shows the host once joined; before that, the join command from step 7.
 
+## cloudflare_tunnel
+- `cloudflared --version` prints a version; `apt-config dump | grep -c pkg.cloudflare.com` → 1 with
+  unattended upgrades on.
+- With a token: `sudo systemctl is-active cloudflared` → `active`, and
+  `curl -s -o /dev/null -w '%{http_code}' http://<cloudflare_tunnel_metrics>/ready` → `200` (at
+  least one connection to Cloudflare is up). `Provided Tunnel token is not valid` in
+  `sudo journalctl -u cloudflared -n 5` means the token was copied incompletely.
+- Per public hostname: a request from outside, while `curl -s http://<metrics>/metrics | grep
+  total_requests` rises.
+
 ## monitoring
 - `sudo claude-memory-reset status` prints a table (empty before any agent runs).
 - `sudo crontab -l | grep -c '^#Ansible: \(claude memory reset\|claude browser idle\|restart unhealthy\)'`

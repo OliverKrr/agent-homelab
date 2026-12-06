@@ -11,8 +11,20 @@ needs no inbound 443, no forward and no public address. Afterwards 443 needs an 
 most; remove the CDN-range allows the forward needed, and verify the origin certificate in the tunnel
 rather than turning verification off.
 
-In the blueprint: the `firewall` role's `firewall_https_sources` (leave it at `[lan]` or empty with a
-tunnel). The blueprint does not ship cloudflared itself.
+In the blueprint: the `cloudflare_tunnel` role, and the `firewall` role's `firewall_https_sources`
+(leave it at `[lan]` or empty with a tunnel).
+
+## Keep the tunnel token off cloudflared's command line
+
+The dashboard's run commands pass the token as `cloudflared tunnel run --token <token>`, which puts
+it in the process list, readable by every local user; on a host where agents run as their own users
+that is every agent, and whoever has the token can serve your hostnames. Give it to the service
+through a root-only file instead: `cloudflared service install` writes `/etc/cloudflared/token` and
+uses `--token-file`; a unit of your own can read a root-only environment file with `TUNNEL_TOKEN`,
+which lets the process itself run as an unprivileged dynamic user. An apt upgrade leaves the old
+process running either way; a systemd path unit on the binary restarts it.
+
+In the blueprint: the `cloudflare_tunnel` role (`/etc/cloudflared/tunnel.env`, `cloudflared-upgrade.path`).
 
 ## The dashboard creates a tunnel CNAME only where no record exists
 
@@ -27,7 +39,8 @@ check DNS afterwards.
 Through the tunnel or through the old proxied record, the response looks the same: both arrive
 through Cloudflare. Read `cloudflared`'s metrics endpoint (`/metrics`, `total_requests`) before and
 after one request; if the counter did not move, the request took the old path. For cloudflared in a
-container, run the `curl` in its network namespace (`nsenter -t <pid> -n`).
+container, run the `curl` in its network namespace (`nsenter -t <pid> -n`); the blueprint's role
+serves the metrics on `cloudflare_tunnel_metrics` on the host.
 
 ## A resolver caches an early NXDOMAIN for a new name
 

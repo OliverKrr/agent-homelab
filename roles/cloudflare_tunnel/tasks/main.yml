@@ -1,0 +1,142 @@
+---
+- name: Add Cloudflare's apt signing key
+  ansible.builtin.get_url:
+    url: https://pkg.cloudflare.com/cloudflare-main.gpg
+    dest: /usr/share/keyrings/cloudflare-main.gpg
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Add Cloudflare's apt repository for cloudflared
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/cloudflared.list
+    content: "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main\n"
+    owner: root
+    group: root
+    mode: "0644"
+
+# Plain update_cache, no cache_valid_time: the refresh must see the repo added one task earlier.
+- name: Install cloudflared
+  ansible.builtin.apt:
+    name: cloudflared
+    update_cache: true
+    state: present
+
+# Origins-Pattern is a list, so this file adds to the base role's origins instead of replacing them.
+- name: Unattended upgrades for cloudflared
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/52cloudflared-unattended
+    content: |
+      // Managed by agent-homelab (Ansible), cloudflare_tunnel role
+      Unattended-Upgrade::Origins-Pattern { "site=pkg.cloudflare.com"; };
+    owner: root
+    group: root
+    mode: "0644"
+  when: cloudflare_tunnel_unattended_upgrades | bool
+
+- name: No unattended upgrades for cloudflared
+  ansible.builtin.file:
+    path: /etc/apt/apt.conf.d/52cloudflared-unattended
+    state: absent
+  when: not cloudflare_tunnel_unattended_upgrades | bool
+
+# cloudflared speaks QUIC, whose library asks for a 7 MB UDP buffer and logs a warning when the
+# kernel caps it lower (Debian: 208 KB). Harmless, but cheap to grant.
+- name: UDP buffer limits for QUIC
+  ansible.posix.sysctl:
+    name: "{{ item }}"
+    value: "7500000"
+    sysctl_file: /etc/sysctl.d/60-cloudflared-quic.conf
+    reload: true
+  loop: [net.core.rmem_max, net.core.wmem_max]
+
+- name: Create /etc/cloudflared
+  ansible.builtin.file:
+    path: /etc/cloudflared
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Public, from https://developers.cloudflare.com/ssl/static/origin_ca_rsa_root.pem (expires 2029-08-15).
+- name: Cloudflare's Origin CA root, for verifying an https:// origin
+  ansible.builtin.copy:
+    src: origin_ca_rsa_root.pem
+    dest: /etc/cloudflared/origin_ca_rsa_root.pem
+    owner: root
+    group: root
+    mode: "0644"
+  when: cloudflare_tunnel_origin_ca | bool
+
+# Whoever has the token can serve your hostnames: root-only, never in a diff or a log.
+- name: Write the tunnel token
+  ansible.builtin.copy:
+    dest: /etc/cloudflared/tunnel.env
+    content: "TUNNEL_TOKEN={{ cloudflare_tunnel_token }}\n"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  diff: false
+  notify: Restart cloudflared
+  when: cloudflare_tunnel_token | default('') | length > 0
+
+- name: Install the cloudflared unit
+  ansible.builtin.template:
+    src: cloudflared.service.j2
+    dest: /etc/systemd/system/cloudflared.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart cloudflared
+
+# An upgrade replaces the binary but leaves the old process running; this restarts it.
+- name: Install the restart-on-upgrade units
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    content: "{{ item.content }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - name: cloudflared-upgrade.path
+      content: |
+        # Managed by agent-homelab (Ansible), cloudflare_tunnel role
+        [Unit]
+        Description=Restart cloudflared when its binary changes
+
+        [Path]
+        PathChanged=/usr/bin/cloudflared
+
+        [Install]
+        WantedBy=multi-user.target
+    - name: cloudflared-upgrade.service
+      content: |
+        # Managed by agent-homelab (Ansible), cloudflare_tunnel role
+        [Unit]
+        Description=Restart cloudflared after an upgrade
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/bin/systemctl try-restart cloudflared.service
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Run the tunnel
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+  loop: [cloudflared.service, cloudflared-upgrade.path]
+  when: cloudflare_tunnel_token | default('') | length > 0 and not ansible_check_mode
+
+- name: Make the tunnel
+  ansible.builtin.debug:
+    msg: >-
+      cloudflared is installed but has no tunnel yet. In the Cloudflare dashboard (Zero Trust,
+      Networks, Tunnels) create a tunnel with the cloudflared connector, copy the token from its
+      install command (the long string after --token or service install), put it into secrets.yml
+      as cloudflare_tunnel_token with just edit-secrets, and deploy --tags cloudflare_tunnel again.
+      Then add a public hostname per site, pointing at the local service (e.g. http://localhost:8080).
+  when: cloudflare_tunnel_token | default('') | length == 0

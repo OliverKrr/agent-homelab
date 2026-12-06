@@ -33,7 +33,8 @@ What you get:
   nftables guard opens each DevTools port to its one user; you sign in over VNC through an SSH
   tunnel.
 - **Network.** ufw default-deny with an SSH allowlist, fail2ban, an optional HTTPS allowlist that
-  also holds for Docker's published ports, and Tailscale (tagged join, exit node, subnet routes).
+  also holds for Docker's published ports, Tailscale (tagged join, exit node, subnet routes), and a
+  Cloudflare Tunnel to publish a site without a port forward or a public address.
 - **Self-healing.** Containers whose healthcheck says unhealthy are restarted (unless many fail at
   once, which means the host is starved); idle Claude servers and browsers are restarted or closed
   before they fill the memory. healthchecks.io is the dead-man switch for the host as a whole.
@@ -52,6 +53,7 @@ What you get:
 | `agent_spaces` | the `spaces` user and one `claude-space@<name>` server per entry of `claude_spaces`, each with its own login, repo and deploy key | off |
 | `agent_browser` | a hidden, socket-activated Chromium per agent user, the cdp-guard nftables table, Playwright MCP | off |
 | `tailscale` | Tailscale with a tagged join, optional exit node and subnet routes | off |
+| `cloudflare_tunnel` | cloudflared from Cloudflare's apt repo as a hardened service with the tunnel's token, the Origin CA root, restart on upgrade | off |
 | `monitoring` | `restart-unhealthy` with a storm guard, `claude-memory-reset` for idle servers and browsers | on |
 | `healthchecks` | `healthchecks-ctl` and the API key the host heartbeat needs, optional timezone sync | off |
 | `firewall` | ufw default-deny, SSH and HTTPS allowlists, the DOCKER-USER guard, fail2ban | off |
@@ -101,6 +103,7 @@ The host now appears as a device in the Claude app. With an agent from your phon
 | Sign a browser in to a site | `ssh -L 5902:127.0.0.1:5902 <admin>@<host>`, then a VNC viewer on `localhost:5902` |
 | What holds the memory | `sudo claude-memory-reset status` |
 | List the healthchecks.io checks | `sudo healthchecks-ctl list` |
+| Is the tunnel up | `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:20241/ready` → `200` |
 | Run one role | `just deploy --tags agent_host` |
 
 ## Lessons
