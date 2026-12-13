@@ -3,8 +3,9 @@
 Run [Claude Code](https://code.claude.com) agents unattended on a small server at home, reachable from
 the Claude app on your phone, with the monitoring, security and self-maintenance that an always-on
 host needs. An Ansible project for any Debian 12/13 host, arm64 or amd64, extracted from a setup that runs
-on a **Raspberry Pi 4 with an SSD**. Every role is tested on a fresh Debian 13 (trixie) container
-before release.
+on a **Raspberry Pi 4 with an SSD**. Every role has run on a fresh Debian 13 (trixie) container and,
+with reboots, on a Debian 13 VM; CI lints the roles, tests the secret guard and scans the history
+for secrets.
 
 What you get:
 
@@ -27,7 +28,8 @@ What you get:
   Unattended security upgrades, with a watchdog that notices when they silently stop matching.
 - **Spaces.** One Remote Control server per topic (a project, a chore, a hobby), all as one
   unprivileged user, each with its own claude.ai login, private repo and deploy key, so they show
-  up as separate devices in the Claude app.
+  up as separate devices in the Claude app. Sharing the user means one compromised space can reach
+  the others; a topic with anything sensitive gets its own agent instead.
 - **Browsers on demand.** An agent that browses gets a Chromium of its own that runs as its own
   user on a hidden display, started on the first DevTools connection and closed when idle. An
   nftables guard opens each DevTools port to its one user; you sign in over VNC through an SSH
@@ -61,9 +63,24 @@ What you get:
 Roles run in the order of this table: `agent_browser` after the roles that create its users, and
 `firewall` last, once SSH over Tailscale works.
 
+## What you need
+
+- **A host:** Debian 12 or 13 (or Raspberry Pi OS), arm64 or amd64, reachable over SSH with a login
+  that has sudo. A Raspberry Pi 4 or 5 with 4 GB or more and an SSD works well.
+- **A control machine** (macOS, Linux or WSL) with `ansible`, `just` and `uv`.
+- **A claude.ai account per agent and per space**: each signs in once and shows up as its own device.
+- **An SMTP relay** for the alert mails (the `notify` role is on by default), e.g. a Gmail app password.
+- **Optional:** a private GitHub repo per workspace or space (each gets its own deploy key), a
+  Tailscale tailnet, a Cloudflare account for a tunnel, a healthchecks.io project.
+
+Prefer to have Claude Code do it? Open this repo in Claude Code on your control machine and ask it to
+set up agent-homelab: the `setup-agent-homelab` skill asks what you want, writes the files below,
+deploys role by role with a check after each, and hands you the steps only you can do (secrets,
+sign-ins, deploy keys).
+
 ## Quick start
 
-On your control machine (macOS, Linux or WSL) with `ansible`, `just` and `uv`:
+On your control machine:
 
 ```sh
 git clone https://github.com/OliverKrr/agent-homelab && cd agent-homelab
@@ -73,9 +90,14 @@ cp group_vars/all.example.yml group_vars/all.yml       # mail relay, agents, opt
 cp tailscale-policy.example.hujson tailscale-policy.hujson   # with Tailscale: your tailnet policy
 cp secrets.example.yml secrets.yml                     # fill in, then:
 ansible-vault encrypt secrets.yml                      # password in .vaultpw (chmod 600)
+just deploy --tags base                                # first: installs what check mode needs
 just check                                             # dry run with diff
 just deploy
 ```
+
+Each repo gets its own deploy key, printed by the deploy: add it to that repo with write access
+(Settings, Deploy keys), then run `just deploy` again. A space with a `repo` stops the deploy there
+on purpose; an agent's workspace prints its key and carries on.
 
 If your admin login needs a password for sudo, add `-K` (`just deploy -K`). Without a vault yet,
 `ansible-vault encrypt` asks for a new password; put the same one in `.vaultpw` first
@@ -89,8 +111,7 @@ sudo claude-login -a agent start                          # prints a sign-in URL
 printf '%s\n' '<code>' | sudo claude-login -a agent code   # the code the page shows; starts the unit
 ```
 
-The host now appears as a device in the Claude app. With an agent from your phone,
-`.claude/skills/setup-agent-homelab` walks an agent on your control machine through all of this.
+The host now appears as a device in the Claude app.
 
 ## Day to day
 

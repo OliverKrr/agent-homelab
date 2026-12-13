@@ -84,7 +84,8 @@ if [ ! -x "$CLAUDE" ]; then
   # npm's rename): every later run would skip it here while the server fails all day. Reinstall.
   if [ -d "$HOME_/.npm-global/lib/node_modules/${PKG}" ]; then
     problems+=("${USER_}: the CLI binary was missing (interrupted install?), reinstalling")
-    rm -f "$HOME_"/.npm-global/bin/.claude-*   # npm's half-renamed link
+    # npm's half-renamed link; as the user, so a symlinked bin directory cannot aim root's delete
+    runuser -u "$USER_" -- find "$HOME_/.npm-global/bin" -maxdepth 1 -name '.claude-*' -delete
   else
     notes+=("${USER_}: no CLI installed yet, skipped")
     return

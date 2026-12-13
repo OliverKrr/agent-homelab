@@ -39,8 +39,11 @@
     https_sources: >-
       {{ (firewall_https_sources | reject('in', ['lan', 'cloudflare']) | list)
          + ([firewall_lan_subnet] if 'lan' in firewall_https_sources else [])
-         + ((cf_v4.content | default('')).splitlines() | reject('equalto', '') | list)
-         + ((cf_v6.content | default('')).splitlines() | reject('equalto', '') | list) }}
+         + ((cf_v4.content | default('')).splitlines() | map('trim') | select('match', cidr_re) | list)
+         + ((cf_v6.content | default('')).splitlines() | map('trim') | select('match', cidr_re) | list) }}
+  vars:
+    # Fetched text ends up in a root script: keep only lines that are a CIDR and nothing else.
+    cidr_re: '^[0-9A-Fa-f:.]+/[0-9]{1,3}$'
 
 - name: Allow SSH from the allowlist
   community.general.ufw:

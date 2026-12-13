@@ -7,10 +7,10 @@
   ansible.builtin.file:
     path: "{{ agent.workspace }}"
     state: directory
-    owner: "{{ agent.user }}"
-    group: "{{ agent.user }}"
     mode: "0755"
   when: agent.workspace_repo | default('') | length == 0
+  become: true
+  become_user: "{{ agent.user }}"
 
 - name: "{{ agent.name }}: git identity"
   community.general.git_config:
@@ -32,9 +32,9 @@
       ansible.builtin.file:
         path: "/home/{{ agent.user }}/.ssh"
         state: directory
-        owner: "{{ agent.user }}"
-        group: "{{ agent.user }}"
         mode: "0700"
+      become: true
+      become_user: "{{ agent.user }}"
 
     - name: "{{ agent.name }}: deploy key"
       ansible.builtin.command:
@@ -60,6 +60,8 @@
     - name: "{{ agent.name }}: read the deploy key to register"
       ansible.builtin.command:
         cmd: cat /home/{{ agent.user }}/.ssh/id_ed25519.pub
+      become: true
+      become_user: "{{ agent.user }}"
       register: agent_pubkey
       changed_when: false
       when: not ansible_check_mode and workspace_remote.rc != 0

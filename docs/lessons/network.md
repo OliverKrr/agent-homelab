@@ -75,9 +75,9 @@ not cover traffic arriving on `tailscale0` from `100.x` addresses. Allow the int
 The failure is silent; nothing logs a refusal you would look for.
 
 Trusting the interface makes the tailnet policy the only filter in front of the host, and
-Tailscale's default policy allows everything: every device on the tailnet, a shared one or a
-family member's phone included, reaches every port the host listens on. Narrow the policy before
-you rely on the trust (next lesson).
+Tailscale's default policy allows everything: every device on the tailnet, a guest's or a shared
+one included, reaches every port the host listens on. Narrow the policy before you rely on the
+trust (next lesson).
 
 In the blueprint: `firewall_trusted_interfaces: [tailscale0]` in the `firewall` role.
 

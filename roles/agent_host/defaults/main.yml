@@ -4,8 +4,9 @@
 # so patch releases arrive nightly; a major bump is an edit here.
 nodejs_major: 24
 
-# npm dist-tag the nightly updater follows: latest or stable.
-claude_code_channel: latest
+# npm dist-tag the first install and the nightly updater follow. stable trails latest by about a
+# week, so a broken or hijacked release has time to be pulled before it reaches the agents.
+claude_code_channel: stable
 
 # One entry per agent: an unprivileged user running a Claude Code Remote Control server, reachable
 # from the Claude app on your phone. Each gets its own unit (claude-remote-control-<name>), its own

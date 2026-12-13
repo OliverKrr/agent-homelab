@@ -15,7 +15,7 @@ In the blueprint: the `firewall` role's `docker-user-guard.service` (`PartOf=doc
 
 ## `docker compose restart` never applies `.env` changes
 
-A deploy renders a new `.env`, restarts the stack, and the container still runs with the old values.
+A deploy renders a new `.env`, restarts your Compose project, and the container still runs with the old values.
 `restart` only bounces the existing containers with the environment they were created with; it never
 re-reads `.env` or the compose file (Ansible's `docker_compose_v2` with `state: restarted` ignores
 `recreate:` too). A handler meant to apply configuration must recreate:

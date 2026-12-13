@@ -12,35 +12,35 @@
   roles:
     - role: base
       tags: [base]
-      when: enable_base | default(true)
+      when: enable_base | default(true) | bool
     - role: raspberry_pi
       tags: [raspberry_pi]
-      when: enable_raspberry_pi | default(false)
+      when: enable_raspberry_pi | default(false) | bool
     - role: notify
       tags: [notify]
-      when: enable_notify | default(true)
+      when: enable_notify | default(true) | bool
     - role: agent_host
       tags: [agent_host]
-      when: enable_agent_host | default(true)
+      when: enable_agent_host | default(true) | bool
     - role: agent_spaces
       tags: [agent_spaces]
-      when: enable_agent_spaces | default(false)
+      when: enable_agent_spaces | default(false) | bool
     - role: agent_browser
       tags: [agent_browser]
-      when: enable_agent_browser | default(false)
+      when: enable_agent_browser | default(false) | bool
     - role: tailscale
       tags: [tailscale]
-      when: enable_tailscale | default(false)
+      when: enable_tailscale | default(false) | bool
     - role: cloudflare_tunnel
       tags: [cloudflare_tunnel]
-      when: enable_cloudflare_tunnel | default(false)
+      when: enable_cloudflare_tunnel | default(false) | bool
     - role: monitoring
       tags: [monitoring]
-      when: enable_monitoring | default(true)
+      when: enable_monitoring | default(true) | bool
     - role: healthchecks
       tags: [healthchecks]
-      when: enable_healthchecks | default(false)
+      when: enable_healthchecks | default(false) | bool
     # Last: by now SSH over Tailscale works, so an allowlist mistake leaves a way back in.
     - role: firewall
       tags: [firewall]
-      when: enable_firewall | default(false)
+      when: enable_firewall | default(false) | bool

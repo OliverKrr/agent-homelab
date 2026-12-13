@@ -49,31 +49,31 @@
   ansible.builtin.copy:
     content: "prefix=/home/{{ item.user }}/.npm-global\n"
     dest: "/home/{{ item.user }}/.npmrc"
-    owner: "{{ item.user }}"
-    group: "{{ item.user }}"
     mode: "0644"
   loop: "{{ claude_agents | unique(attribute='user') }}"
   loop_control:
     label: "{{ item.user }}"
+  become: true
+  become_user: "{{ item.user }}"
 
 - name: Put the npm prefix on each agent user's PATH
   ansible.builtin.lineinfile:
     path: "/home/{{ item.user }}/.profile"
     line: 'export PATH="$HOME/.npm-global/bin:$PATH"'
     create: true
-    owner: "{{ item.user }}"
-    group: "{{ item.user }}"
     mode: "0644"
   loop: "{{ claude_agents | unique(attribute='user') }}"
   loop_control:
     label: "{{ item.user }}"
+  become: true
+  become_user: "{{ item.user }}"
 
 # npm, not the native installer: the native one has had ARM64 bugs, and a per-user npm prefix gives
 # every agent its own binary that one updater manages. The CLI's self-update is off for every
 # process (managed settings), so two updaters never write the prefix at once.
 - name: Install Claude Code into each agent user's npm prefix
   ansible.builtin.command:
-    cmd: npm install -g @anthropic-ai/claude-code
+    cmd: npm install -g @anthropic-ai/claude-code@{{ claude_code_channel }}
     creates: "/home/{{ item.user }}/.npm-global/bin/claude"
   become: true
   become_user: "{{ item.user }}"

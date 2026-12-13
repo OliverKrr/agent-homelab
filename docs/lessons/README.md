@@ -1,8 +1,10 @@
 # Lessons
 
 What running Claude Code agents on a home server taught, one finding per section: what you see,
-why it happens, what to do, and which role of this blueprint handles it. Most of these failed
-silently, so they are worth reading before you change the matching role.
+why it happens, what to do, and, where one does, which role of this blueprint handles it. Some come
+from services the blueprint does not ship (a reverse proxy, a Compose stack) and apply once you run
+your own. Most of these failed silently, so they are worth reading before you change the matching
+role.
 
 ## Docker
 

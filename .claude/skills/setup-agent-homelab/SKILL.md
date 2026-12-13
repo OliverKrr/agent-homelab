@@ -51,7 +51,10 @@ checks.
    check of `base` fails (check mode needs `python3-apt`, which `base` installs), and so does any
    check whose task needs a package that role or an earlier one installs: read that role's
    `tasks/main.yml` instead of the diff, deploy, then run the check again, which must show
-   `changed=0`. Done when every enabled role has deployed with `failed=0` and passed its checks.
+   `changed=0`. A space with a `repo` stops the `agent_spaces` deploy on purpose with "Deploy keys
+   to register", and an agent's workspace repo prints its key and carries on: copy the printed keys
+   to the step 7 list and go on with the next role; the role deploys cleanly once the keys are added. Done when every enabled role has deployed
+   with `failed=0` (that one stop aside) and passed its checks.
    Report each failed check with its output; fix it before the next role, unless only the person
    can (a password, an account): then it goes on the step 7 list and you carry on.
 

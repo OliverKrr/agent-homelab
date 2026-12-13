@@ -11,6 +11,11 @@ releases are usually spotted and yanked within hours to two days, so the window 
 them; it does not depend on semver, so there are no separate major and minor counts. Keep the values
 equal so no path becomes the easy way in.
 
+In the blueprint: partly. Claude Code follows the `stable` dist-tag by default
+(`claude_code_channel`), which trails `latest` by about a week; the apt sources (Debian, NodeSource,
+Tailscale, Cloudflare) take updates as they are published. Apply the cooldown to the update paths of
+what you add.
+
 ## A verified security fix may skip the cooldown after 24 hours
 
 The cost of a cooldown is that a security fix waits too. Let one service take a newer image of its

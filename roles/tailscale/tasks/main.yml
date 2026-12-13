@@ -49,13 +49,31 @@
   ansible.builtin.set_fact:
     tailscale_joined: "{{ (tailscale_status.stdout | default('') | regex_search('\"BackendState\"\\s*:\\s*\"Running\"')) is not none }}"
 
+# The key goes through a root-only file (--auth-key=file:), never the command line, where any
+# local user could read it from /proc while the join runs.
 - name: Join the tailnet as a tagged node
-  ansible.builtin.command: >-
-    tailscale up --auth-key={{ tailscale_authkey }}
-    --advertise-tags={{ tailscale_tags | join(',') }} --hostname={{ inventory_hostname }}
   when: not tailscale_joined and tailscale_authkey | default('') | length > 0 and not ansible_check_mode
-  changed_when: true
-  no_log: true
+  block:
+    - name: Hand the auth key over in a root-only file
+      ansible.builtin.copy:
+        dest: /run/tailscale-authkey
+        content: "{{ tailscale_authkey }}"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+      diff: false
+
+    - name: Join
+      ansible.builtin.command: >-
+        tailscale up --auth-key=file:/run/tailscale-authkey
+        --advertise-tags={{ tailscale_tags | join(',') }} --hostname={{ inventory_hostname }}
+      changed_when: true
+  always:
+    - name: Remove the auth key file
+      ansible.builtin.file:
+        path: /run/tailscale-authkey
+        state: absent
 
 - name: Join by hand
   ansible.builtin.debug:

@@ -1,7 +1,9 @@
 ---
 # Spaces: one Remote Control server per topic (a trip, a project, a hobby), each a private repo the
 # space owns end to end. They all run as one unprivileged user with no sudo and no docker, because
-# spaces browse the open web and a prompt injection on any page acts with their rights.
+# spaces browse the open web and a prompt injection on any page acts with their rights. Sharing one
+# user is the trade-off for cheap spaces: a compromised space can read the others' logins and deploy
+# keys and push to their repos. Give a topic that holds anything sensitive its own agent instead.
 spaces_user: spaces
 spaces_home: /home/spaces
 spaces_git_name: "Homelab spaces (Claude Code)"

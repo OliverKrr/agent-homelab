@@ -28,22 +28,22 @@
   ansible.builtin.copy:
     content: "prefix={{ spaces_home }}/.npm-global\n"
     dest: "{{ spaces_home }}/.npmrc"
-    owner: "{{ spaces_user }}"
-    group: "{{ spaces_user }}"
     mode: "0644"
+  become: true
+  become_user: "{{ spaces_user }}"
 
 - name: Put the npm prefix on the spaces user's PATH
   ansible.builtin.lineinfile:
     path: "{{ spaces_home }}/.profile"
     line: 'export PATH="$HOME/.npm-global/bin:$PATH"'
     create: true
-    owner: "{{ spaces_user }}"
-    group: "{{ spaces_user }}"
     mode: "0644"
+  become: true
+  become_user: "{{ spaces_user }}"
 
 - name: Install Claude Code into the spaces user's npm prefix
   ansible.builtin.command:
-    cmd: npm install -g @anthropic-ai/claude-code
+    cmd: npm install -g @anthropic-ai/claude-code@{{ claude_code_channel | default('stable') }}
     creates: "{{ spaces_home }}/.npm-global/bin/claude"
     chdir: "{{ spaces_home }}"
   become: true
@@ -67,9 +67,9 @@
   ansible.builtin.file:
     path: "{{ spaces_home }}/.ssh"
     state: directory
-    owner: "{{ spaces_user }}"
-    group: "{{ spaces_user }}"
     mode: "0700"
+  become: true
+  become_user: "{{ spaces_user }}"
 
 # GitHub accepts a deploy key on one repo only, so each space has its own key and a host alias
 # github-<space> that picks it: origin is git@github-<space>:<owner>/<repo>.git.
@@ -88,8 +88,6 @@
 - name: SSH host aliases, one per space key
   ansible.builtin.copy:
     dest: "{{ spaces_home }}/.ssh/config"
-    owner: "{{ spaces_user }}"
-    group: "{{ spaces_user }}"
     mode: "0600"
     content: |
       # Managed by agent-homelab (Ansible), agent_spaces role; edits are overwritten.
@@ -101,6 +99,8 @@
         IdentitiesOnly yes
         StrictHostKeyChecking accept-new
       {% endfor %}
+  become: true
+  become_user: "{{ spaces_user }}"
 
 # A key GitHub does not know yet stops the play here, before a space starts without push access.
 - name: Check that each space's deploy key reaches its repo
@@ -120,6 +120,8 @@
 - name: Read the deploy keys GitHub does not accept yet
   ansible.builtin.command:
     cmd: "cat {{ spaces_home }}/.ssh/{{ item.item.name }}.pub"
+  become: true
+  become_user: "{{ spaces_user }}"
   loop: "{{ space_remote.results | default([]) }}"
   loop_control: { label: "{{ item.item.name }}" }
   register: space_pubkeys
@@ -153,11 +155,11 @@
   ansible.builtin.file:
     path: "{{ spaces_home }}/{{ item.name }}"
     state: directory
-    owner: "{{ spaces_user }}"
-    group: "{{ spaces_user }}"
     mode: "0755"
   loop: "{{ claude_spaces | rejectattr('name', 'in', spaces_with_repo | map(attribute='name') | list) | list }}"
   loop_control: { label: "{{ item.name }}" }
+  become: true
+  become_user: "{{ spaces_user }}"
 
 - name: Autosave leftover work in each space's repo
   ansible.builtin.cron:

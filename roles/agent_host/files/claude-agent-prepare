@@ -20,12 +20,13 @@ prepare() { # name user unit login workdir cfg cdp
   home=$(getent passwd "$user" | cut -d: -f6) || { echo "$name: no user $user" >&2; return 1; }
   [ "$cfg" = - ] && cfg=""
   if [ -n "$cfg" ]; then
-    install -d -m 0700 -o "$user" -g "$user" "$(dirname "$cfg")" "$cfg"
+    # As the user: run as root, install would chown whatever a symlink in the home points at.
+    runuser -u "$user" -- install -d -m 0700 "$(dirname "$cfg")" "$cfg" || return 1
     cjson=$cfg/.claude.json
   else
     cjson=$home/.claude.json
   fi
-  runuser -u "$user" -- python3 -I - "$cjson" "$workdir" "$name" <<'EOF'
+  runuser -u "$user" -- python3 -I - "$cjson" "$workdir" "$name" <<'EOF' || return 1
 import json, os, sys, tempfile
 f, d, name = sys.argv[1], sys.argv[2], sys.argv[3]
 try:
@@ -54,10 +55,10 @@ EOF
   # Snapshots and screenshots go to a private cache, never into the workspace: the autosave would
   # commit them, and signed-in pages hold personal data.
   local out=$home/.cache/playwright-mcp/$name
-  install -d -m 0700 -o "$user" -g "$user" "$home/.cache" "$home/.cache/playwright-mcp" "$out"
+  runuser -u "$user" -- install -d -m 0700 "$home/.cache" "$home/.cache/playwright-mcp" "$out" || return 1
   local want=("$bin" --cdp-endpoint "http://127.0.0.1:$cdp" --output-dir "$out")
   # Read from the config file: `claude mcp get` health-checks the server and takes seconds.
-  if ! python3 -I - "$cjson" "${want[@]}" <<'EOF'
+  if ! runuser -u "$user" -- python3 -I - "$cjson" "${want[@]}" <<'EOF'
 import json, sys
 try:
     e = json.load(open(sys.argv[1])).get("mcpServers", {}).get("playwright") or {}

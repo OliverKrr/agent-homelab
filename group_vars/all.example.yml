@@ -38,7 +38,7 @@ notify_admin_hint: "your admin agent"   # who the mails tell you to ask, e.g. "t
 
 # --- agent_host -------------------------------------------------------------
 nodejs_major: 24
-claude_code_channel: latest
+claude_code_channel: stable      # or latest: new releases at once
 claude_agents:
   - name: agent
     user: agent
@@ -61,7 +61,7 @@ claude_agents:
 # claude_spaces:
 #   - { name: garden, repo: "you/space-garden", browser: spaces }
 #   - { name: scratch, repo: "", login_required: false }
-spaces_git_name: "Claude spaces"
+spaces_git_name: "Homelab spaces (Claude Code)"
 spaces_git_email: "spaces@users.noreply.github.com"
 
 # --- agent_browser ----------------------------------------------------------
@@ -86,6 +86,11 @@ tailscale_tags: ["tag:server"]     # must exist in your tailnet policy's tagOwne
 # The token goes into secrets.yml; the public hostnames are set in the Cloudflare dashboard.
 # cloudflare_tunnel_origin_ca: true          # Origin CA root for https:// origins
 # cloudflare_tunnel_unattended_upgrades: true
+
+# --- healthchecks -----------------------------------------------------------
+# Ping URLs of healthchecks.io checks for the daily jobs (empty: mail only):
+# healthchecks_unattended_url: "https://hc-ping.com/<uuid>"     # unattended-upgrades watchdog, period 1 day
+# healthchecks_claude_update_url: "https://hc-ping.com/<uuid>"  # nightly Claude Code update
 
 # --- monitoring -------------------------------------------------------------
 # monitoring_compose_project: my-stack       # restart only this Compose project's containers

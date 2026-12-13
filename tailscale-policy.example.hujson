@@ -37,7 +37,7 @@
 		{
 			"src": "you@example.com",
 			"accept": ["tag:server:22"],
-			"deny": ["tag:server:5900", "tag:server:9223"],
+			"deny": ["tag:server:5902", "tag:server:9223"],
 		},
 	],
 }
