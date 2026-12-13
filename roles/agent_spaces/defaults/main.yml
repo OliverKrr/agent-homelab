@@ -15,6 +15,7 @@ spaces_memory_max: 1G
 #   name:    short name; checkout {{ spaces_home }}/<name>, unit claude-space@<name>
 #   repo:    "<owner>/<repo>" on GitHub, cloned over a deploy key of its own; "" = a plain directory
 #   browser: optional, a name from agent_browsers (agent_browser role) for its Playwright MCP
-#   login_required: optional, default true
+#   login_required: optional, default true; false makes a missing login a note instead of a red
+#                   mail (the unit still waits for a login either way)
 claude_spaces: []
 #  - { name: trip, repo: "you/trip-planner", browser: spaces }

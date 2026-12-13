@@ -3,7 +3,7 @@
 
 - name: Install the base packages
   ansible.builtin.apt:
-    name: "{{ ['curl', 'ca-certificates', 'locales', 'rsyslog', 'git', 'just', 'python3'] + base_extra_packages }}"
+    name: "{{ ['curl', 'ca-certificates', 'cron', 'locales', 'rsyslog', 'git', 'just', 'python3'] + base_extra_packages }}"
     state: present
     update_cache: true
     cache_valid_time: 3600
@@ -30,9 +30,12 @@
     name: "{{ base_locale }}"
     state: present
 
+# Debian 13 makes /etc/default/locale a link to /etc/locale.conf and recreates the link at every boot
+# (systemd-tmpfiles, L+ in debian.conf): write through it, or the old locale returns after a reboot.
 - name: Set the system default locale
   ansible.builtin.copy:
     dest: /etc/default/locale
+    follow: true
     owner: root
     group: root
     mode: "0644"

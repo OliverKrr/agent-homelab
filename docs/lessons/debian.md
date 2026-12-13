@@ -75,3 +75,13 @@ rsyslog; read that first, or keep the journal on disk with a size cap.
 
 In the blueprint: `raspberry_pi_persistent_journal` in the `raspberry_pi` role (off by default); the
 `base` role installs rsyslog.
+
+## Debian 13 puts the old locale back at every boot
+
+The locale you set in `/etc/default/locale` holds until the next reboot, then `C.UTF-8` is back.
+On Debian 13 that file is a link to `/etc/locale.conf`, and systemd-tmpfiles recreates the link at
+every boot (`L+ /etc/default/locale` in `/usr/lib/tmpfiles.d/debian.conf`). A tool that replaces the
+link with a file of its own loses to it; write through the link (Ansible's `copy` with
+`follow: true`) or use `localectl set-locale`.
+
+In the blueprint: the `base` role's locale task.

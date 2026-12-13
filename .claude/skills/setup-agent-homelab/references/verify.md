@@ -10,7 +10,7 @@ a host without a user D-Bus session.
 - With `base_docker`: `sudo docker info --format '{{.ServerVersion}}'` prints a version;
   `sudo systemctl is-enabled docker-log-repair` → `enabled`; `sudo docker-log-repair --check` →
   `no damaged container logs`.
-- With `base_arp_strict`: `sysctl -n net.ipv4.conf.all.arp_ignore net.ipv4.conf.all.arp_announce` → `1`, `2`.
+- With `base_arp_strict`: `/usr/sbin/sysctl -n net.ipv4.conf.all.arp_ignore net.ipv4.conf.all.arp_announce` → `1`, `2`.
 
 ## raspberry_pi
 - `grep -o 'cgroup_enable=memory' /boot/firmware/cmdline.txt` prints the flag; it takes effect at

@@ -116,3 +116,12 @@ rename, because dockerd keeps writing to the inode it opened.
 
 In the blueprint: `docker-log-repair` in the `base` role, run once per boot before `docker.service`
 (`docker-log-repair --check` lists damaged files at any time).
+
+## Debian's `docker.io` puts `dockerd` in `/usr/sbin`, Docker's packages in `/usr/bin`
+
+A check for `/usr/bin/dockerd` finds Docker CE and misses Debian's own `docker.io` package, so
+whatever hangs on it is skipped without a word. Here it was the DOCKER-USER guard: on a host with
+`docker.io`, a published 443 bypassed the allowlist while every deploy reported success. Test for
+both paths, or for the service, and run your checks on a host built the same way as production.
+
+In the blueprint: the `firewall` role's Docker check.

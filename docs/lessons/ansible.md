@@ -40,3 +40,13 @@ In `copy` content, write the header as plain text.
 
 In the blueprint: inline units and config files written with `copy` carry a literal
 "Managed by agent-homelab (Ansible)" line.
+
+## `get_url` reports a change in check mode when the server answers 304
+
+For a file that already exists, `get_url` sends `If-Modified-Since`; a server that honours it
+answers 304 with no body, and in check mode the module compares that empty body with the file and
+reports `changed`. Real runs stay unchanged, so only `--check` lies, on every run. Fetch such files
+once (guard the task on the file existing) when a package keeps them current anyway, as Tailscale's
+does for its keyring.
+
+In the blueprint: the `tailscale` role's repository tasks.

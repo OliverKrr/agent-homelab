@@ -23,8 +23,11 @@ firewall_https_sources: []
 
 # Docker publishes ports with DNAT, so IPv4 connections to a published port pass FORWARD and never
 # see ufw's INPUT rules. With Docker and HTTPS sources set, the same 443 allowlist goes into the
-# DOCKER-USER chain for NEW connections entering on these interfaces.
-firewall_wan_interfaces: [eth0]
+# DOCKER-USER chain for NEW connections entering on these interfaces. Default: the interface of the
+# default route (eth0 on a Raspberry Pi, enp0s1, ens3 or similar on other hardware and VMs).
+firewall_wan_interfaces: >-
+  {{ [ansible_facts['default_ipv4']['interface']]
+     if (ansible_facts['default_ipv4'] | default({})).get('interface') else ['eth0'] }}
 
 # More ufw rules, as community.general.ufw arguments: [{rule: allow, port: "51820", proto: udp}]
 firewall_extra_rules: []

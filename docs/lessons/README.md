@@ -17,6 +17,7 @@ silently, so they are worth reading before you change the matching role.
 - [A container's swap limit decays to unlimited minutes after it starts](docker.md#a-containers-swap-limit-decays-to-unlimited-minutes-after-it-starts)
 - [A swap cap does not protect a container's code pages](docker.md#a-swap-cap-does-not-protect-a-containers-code-pages)
 - [A hard power loss leaves NUL bytes in Docker's json-file logs, and `docker logs` stops](docker.md#a-hard-power-loss-leaves-nul-bytes-in-dockers-json-file-logs-and-docker-logs-stops)
+- [Debian's `docker.io` puts `dockerd` in `/usr/sbin`, Docker's packages in `/usr/bin`](docker.md#debians-dockerio-puts-dockerd-in-usrsbin-dockers-packages-in-usrbin)
 
 ## Ansible
 
@@ -24,6 +25,7 @@ silently, so they are worth reading before you change the matching role.
 - [A bash `${#array[@]}` in a `.j2` template breaks Jinja](ansible.md#a-bash-array-in-a-j2-template-breaks-jinja)
 - [`backup: true` fails on a vfat boot partition](ansible.md#backup-true-fails-on-a-vfat-boot-partition)
 - [`ansible_managed` exists only in templates](ansible.md#ansible_managed-exists-only-in-templates)
+- [`get_url` reports a change in check mode when the server answers 304](ansible.md#get_url-reports-a-change-in-check-mode-when-the-server-answers-304)
 
 ## Debian and Raspberry Pi OS
 
@@ -34,6 +36,7 @@ silently, so they are worth reading before you change the matching role.
 - [Raspberry Pi OS ships the memory cgroup controller disabled, so `mem_limit` is ignored](debian.md#raspberry-pi-os-ships-the-memory-cgroup-controller-disabled-so-mem_limit-is-ignored)
 - [A memory stall never trips the hardware watchdog; earlyoom does](debian.md#a-memory-stall-never-trips-the-hardware-watchdog-earlyoom-does)
 - [Raspberry Pi OS keeps the journal in RAM, so a crash takes the evidence with it](debian.md#raspberry-pi-os-keeps-the-journal-in-ram-so-a-crash-takes-the-evidence-with-it)
+- [Debian 13 puts the old locale back at every boot](debian.md#debian-13-puts-the-old-locale-back-at-every-boot)
 
 ## Network
 

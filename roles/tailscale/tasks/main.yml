@@ -1,5 +1,13 @@
 ---
+# Fetched once: the tailscale package ships and updates both files itself, and get_url in check mode
+# reports the server's 304 for an existing file as a change.
+- name: Is Tailscale's apt repository set up?
+  ansible.builtin.stat:
+    path: /etc/apt/sources.list.d/tailscale.list
+  register: tailscale_list
+
 - name: Add Tailscale's apt signing key
+  when: not tailscale_list.stat.exists
   ansible.builtin.get_url:
     url: "https://pkgs.tailscale.com/stable/debian/{{ ansible_facts['distribution_release'] }}.noarmor.gpg"
     dest: /usr/share/keyrings/tailscale-archive-keyring.gpg
@@ -8,6 +16,7 @@
     mode: "0644"
 
 - name: Add Tailscale's apt repository
+  when: not tailscale_list.stat.exists
   ansible.builtin.get_url:
     url: "https://pkgs.tailscale.com/stable/debian/{{ ansible_facts['distribution_release'] }}.tailscale-keyring.list"
     dest: /etc/apt/sources.list.d/tailscale.list

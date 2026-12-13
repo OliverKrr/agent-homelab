@@ -81,13 +81,15 @@
     policy: deny
     direction: incoming
 
+# Debian's docker.io (the base role) puts dockerd in /usr/sbin, Docker's own packages in /usr/bin.
 - name: Is Docker installed?
   ansible.builtin.stat:
-    path: /usr/bin/dockerd
+    path: "{{ item }}"
+  loop: [/usr/sbin/dockerd, /usr/bin/dockerd]
   register: dockerd
 
 - name: DOCKER-USER guard for the published 443
-  when: dockerd.stat.exists and https_sources | length > 0
+  when: dockerd.results | selectattr('stat.exists') | list | length > 0 and https_sources | length > 0
   block:
     - name: Install the DOCKER-USER guard script
       ansible.builtin.template:
