@@ -51,3 +51,6 @@
 
 - name: Unattended upgrades and their watchdog
   ansible.builtin.import_tasks: upgrades.yml
+
+- name: Network and log hygiene (ARP flux, Docker log repair)
+  ansible.builtin.import_tasks: resilience.yml

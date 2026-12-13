@@ -46,13 +46,13 @@ What you get:
 
 | Role | What it does | Default |
 | --- | --- | --- |
-| `base` | packages, locale, earlyoom with a kill mailer, container swap-limit watcher, unattended-upgrades with a watchdog | on |
-| `raspberry_pi` | `cgroup_enable=memory` and `psi=1` on the kernel cmdline (vfat-safe backup) | off |
+| `base` | packages, locale, earlyoom with a kill mailer, container swap-limit watcher, unattended-upgrades with a watchdog, strict ARP, boot-time repair of Docker logs after a power loss | on |
+| `raspberry_pi` | `cgroup_enable=memory` and `psi=1` on the kernel cmdline (vfat-safe backup), optional Wi-Fi-as-fallback and on-disk journal | off |
 | `notify` | msmtp to your SMTP relay, `host-notify`, digest and poll timers | on |
 | `agent_host` | Node.js, Claude Code per agent user, managed settings and the secret guard, the Remote Control units, nightly updater, `claude-login`, workspace autosave | on |
 | `agent_spaces` | the `spaces` user and one `claude-space@<name>` server per entry of `claude_spaces`, each with its own login, repo and deploy key | off |
 | `agent_browser` | a hidden, socket-activated Chromium per agent user, the cdp-guard nftables table, Playwright MCP | off |
-| `tailscale` | Tailscale with a tagged join, optional exit node and subnet routes | off |
+| `tailscale` | Tailscale with a tagged join, optional exit node and subnet routes, the tailnet policy pushed from `tailscale-policy.hujson` | off |
 | `cloudflare_tunnel` | cloudflared from Cloudflare's apt repo as a hardened service with the tunnel's token, the Origin CA root, restart on upgrade | off |
 | `monitoring` | `restart-unhealthy` with a storm guard, `claude-memory-reset` for idle servers and browsers | on |
 | `healthchecks` | `healthchecks-ctl` and the API key the host heartbeat needs, optional timezone sync | off |
@@ -70,6 +70,7 @@ git clone https://github.com/OliverKrr/agent-homelab && cd agent-homelab
 just setup
 cp inventory.example.ini inventory.ini                 # your host and admin login
 cp group_vars/all.example.yml group_vars/all.yml       # mail relay, agents, optional roles
+cp tailscale-policy.example.hujson tailscale-policy.hujson   # with Tailscale: your tailnet policy
 cp secrets.example.yml secrets.yml                     # fill in, then:
 ansible-vault encrypt secrets.yml                      # password in .vaultpw (chmod 600)
 just check                                             # dry run with diff

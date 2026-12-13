@@ -6,3 +6,4 @@ secrets.yml
 __pycache__/
 *.retry
 .venv/
+tailscale-policy.hujson

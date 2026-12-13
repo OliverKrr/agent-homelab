@@ -115,3 +115,6 @@
     sysctl_file: /etc/sysctl.d/99-tailscale.conf
   loop: [net.ipv4.ip_forward, net.ipv6.conf.all.forwarding]
   when: tailscale_exit_node | bool or tailscale_advertise_routes | length > 0
+
+- name: Tailnet policy
+  ansible.builtin.import_tasks: policy.yml

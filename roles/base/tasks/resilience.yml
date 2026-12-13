@@ -1,0 +1,60 @@
+---
+# Linux answers ARP for any of its addresses on any interface ("ARP flux"). On a host with two
+# interfaces in one subnet (cable and Wi-Fi), a Wi-Fi repeater that rewrites its clients' MACs then
+# makes the wired address look claimed by another host, and NetworkManager's conflict detection
+# withdraws the wired interface's LAN route. arp_ignore=1 answers only for addresses on the asking
+# interface, arp_announce=2 uses the outgoing interface's address as ARP source.
+- name: Each interface answers ARP only for its own address
+  ansible.posix.sysctl:
+    name: "{{ item.name }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/60-arp-flux.conf
+    reload: true
+  loop:
+    - { name: net.ipv4.conf.all.arp_ignore, value: "1" }
+    - { name: net.ipv4.conf.all.arp_announce, value: "2" }
+  when: base_arp_strict | bool
+
+# A hard power loss can leave NUL bytes in Docker's json-file logs, after which `docker logs` fails
+# for the whole container. The repair runs once per boot before Docker, while nothing writes the
+# files; WantedBy rather than RequiredBy, so a failure never keeps Docker down.
+- name: Docker log repair
+  when: base_docker
+  block:
+    - name: Install docker-log-repair
+      ansible.builtin.copy:
+        src: docker-log-repair
+        dest: /usr/local/sbin/docker-log-repair
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install the docker-log-repair unit
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/docker-log-repair.service
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by agent-homelab (Ansible), base role; edits are overwritten.
+          [Unit]
+          Description=Drop NUL-corrupted lines from Docker's container logs before Docker starts
+          After=local-fs.target
+          Before=docker.service
+          ConditionPathIsDirectory=/var/lib/docker/containers
+
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/local/sbin/docker-log-repair
+          TimeoutStartSec=180
+
+          [Install]
+          WantedBy=docker.service
+
+    # Enabled only: it runs at the next boot, before Docker. Not started now, Docker is running.
+    - name: Enable docker-log-repair at boot
+      ansible.builtin.systemd:
+        name: docker-log-repair.service
+        enabled: true
+        daemon_reload: true
+      when: not ansible_check_mode

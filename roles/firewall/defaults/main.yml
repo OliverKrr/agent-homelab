@@ -10,7 +10,8 @@ firewall_ssh_from: ["{{ firewall_lan_subnet }}"]
 firewall_allow_no_ssh: false
 
 # Interfaces trusted completely, e.g. tailscale0 (the tailscale role); an interface that does not
-# exist yet costs nothing.
+# exist yet costs nothing. Trusting tailscale0 makes the tailnet policy the only filter: narrow it
+# (tailscale-policy.example.hujson), since Tailscale's default lets every tailnet device in.
 firewall_trusted_interfaces: [tailscale0]
 
 # HTTPS (443/tcp) for a reverse proxy, if you run one. Entries are CIDRs, or the words "lan"

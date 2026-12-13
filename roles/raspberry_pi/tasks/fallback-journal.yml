@@ -1,0 +1,109 @@
+---
+- name: Wi-Fi fallback
+  when: raspberry_pi_wifi_fallback | bool
+  block:
+    - name: Check for NetworkManager
+      ansible.builtin.stat:
+        path: /usr/bin/nmcli
+      register: pi_nmcli
+
+    - name: Stop unless NetworkManager manages the network
+      ansible.builtin.assert:
+        that: pi_nmcli.stat.exists
+        fail_msg: raspberry_pi_wifi_fallback needs NetworkManager (nmcli); set it to false on this host.
+
+    - name: Install wifi-fallback
+      ansible.builtin.template:
+        src: wifi-fallback.sh.j2
+        dest: /usr/local/sbin/wifi-fallback
+        owner: root
+        group: root
+        mode: "0755"
+
+    # Reacts to the cable at once; the timer below is the net for a missed event.
+    - name: Run wifi-fallback on every wired up/down
+      ansible.builtin.copy:
+        dest: /etc/NetworkManager/dispatcher.d/50-wifi-fallback
+        owner: root
+        group: root
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          # Managed by agent-homelab (Ansible), raspberry_pi role.
+          [ "$1" = {{ raspberry_pi_wired_interface }} ] || exit 0
+          case "$2" in
+            up|down|dhcp4-change) exec /usr/local/sbin/wifi-fallback ;;
+          esac
+
+    - name: Install the wifi-fallback units
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ item.name }}"
+        owner: root
+        group: root
+        mode: "0644"
+        content: "{{ item.content }}"
+      loop:
+        - name: wifi-fallback.service
+          content: |
+            # Managed by agent-homelab (Ansible), raspberry_pi role.
+            [Unit]
+            Description=Wi-Fi only while the cable has no link
+            After=NetworkManager.service
+
+            [Service]
+            Type=oneshot
+            ExecStart=/usr/local/sbin/wifi-fallback
+        - name: wifi-fallback.timer
+          content: |
+            # Managed by agent-homelab (Ansible), raspberry_pi role.
+            [Unit]
+            Description=Wi-Fi fallback check every 5 minutes
+
+            [Timer]
+            OnBootSec=3min
+            OnUnitActiveSec=5min
+
+            [Install]
+            WantedBy=timers.target
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Enable the wifi-fallback timer
+      ansible.builtin.systemd:
+        name: wifi-fallback.timer
+        enabled: true
+        state: started
+        daemon_reload: true
+      when: not ansible_check_mode
+
+# A later file in /etc/systemd/journald.conf.d overrides Raspberry Pi OS's
+# /usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf.
+- name: Create /etc/systemd/journald.conf.d
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: raspberry_pi_persistent_journal | bool
+
+- name: Keep the journal on disk
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/60-persistent.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by agent-homelab (Ansible), raspberry_pi role.
+      [Journal]
+      Storage=persistent
+      SystemMaxUse={{ raspberry_pi_journal_max_use }}
+  notify: Restart journald
+  when: raspberry_pi_persistent_journal | bool
+
+- name: Journal back in RAM (Raspberry Pi OS default)
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d/60-persistent.conf
+    state: absent
+  notify: Restart journald
+  when: not raspberry_pi_persistent_journal | bool

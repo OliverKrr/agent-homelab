@@ -1,3 +1,16 @@
 ---
 # Bookworm and later; Bullseye kept it at /boot/cmdline.txt.
 raspberry_pi_cmdline: /boot/firmware/cmdline.txt
+
+# Wi-Fi as a fallback only: the radio is off while the cable has a link and an address, and on when
+# the cable has no link. A host on cable and Wi-Fi in one subnet otherwise risks address conflicts
+# through a MAC-rewriting repeater (see the base role's base_arp_strict), which strict ARP alone did
+# not stop. Needs NetworkManager (Raspberry Pi OS Bookworm and later) and a configured Wi-Fi network.
+raspberry_pi_wifi_fallback: false
+raspberry_pi_wired_interface: eth0
+
+# Raspberry Pi OS keeps the systemd journal in RAM (Storage=volatile, to spare the SD card), so
+# `journalctl -b -1` is empty after a crash; the previous boot is only in /var/log/syslog. true keeps
+# the journal on disk, capped at raspberry_pi_journal_max_use.
+raspberry_pi_persistent_journal: false
+raspberry_pi_journal_max_use: 200M

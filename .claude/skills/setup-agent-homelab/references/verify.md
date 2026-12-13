@@ -7,11 +7,17 @@ a host without a user D-Bus session.
 ## base
 - `sudo systemctl is-active earlyoom` → `active`.
 - `sudo systemctl is-enabled unattended-upgrades` → `enabled`.
-- With `base_docker`: `sudo docker info --format '{{.ServerVersion}}'` prints a version.
+- With `base_docker`: `sudo docker info --format '{{.ServerVersion}}'` prints a version;
+  `sudo systemctl is-enabled docker-log-repair` → `enabled`; `sudo docker-log-repair --check` →
+  `no damaged container logs`.
+- With `base_arp_strict`: `sysctl -n net.ipv4.conf.all.arp_ignore net.ipv4.conf.all.arp_announce` → `1`, `2`.
 
 ## raspberry_pi
 - `grep -o 'cgroup_enable=memory' /boot/firmware/cmdline.txt` prints the flag; it takes effect at
   the next boot, after which `cat /sys/fs/cgroup/cgroup.controllers` lists `memory`.
+- With `raspberry_pi_wifi_fallback`: `sudo systemctl is-active wifi-fallback.timer` → `active`, and
+  `nmcli radio wifi` → `disabled` while the cable has a link.
+- With `raspberry_pi_persistent_journal`: `journalctl --list-boots | wc -l` grows past 1 after a reboot.
 
 ## notify
 - `sudo host-notify test` → exit 0 and `3 test mails handed to the relay`; then ask the person
@@ -43,6 +49,9 @@ a host without a user D-Bus session.
 
 ## tailscale
 - `tailscale status` shows the host once joined; before that, the join command from step 7.
+- With a policy file and OAuth client: a second `just deploy --tags tailscale` reports the policy
+  tasks unchanged. Without them the play prints "The tailnet policy is not managed here": then
+  the person narrows the policy in the console (step 7).
 
 ## cloudflare_tunnel
 - `cloudflared --version` prints a version; `apt-config dump | grep -c pkg.cloudflare.com` → 1 with

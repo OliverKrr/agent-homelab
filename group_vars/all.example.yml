@@ -5,6 +5,8 @@
 # --- which roles run --------------------------------------------------------
 enable_base: true
 enable_raspberry_pi: false   # true on a Raspberry Pi: memory cgroup + PSI kernel flags
+# raspberry_pi_wifi_fallback: true       # cable and Wi-Fi: Wi-Fi only while the cable has no link
+# raspberry_pi_persistent_journal: true  # keep the journal across crashes (more SD card writes)
 enable_notify: true
 enable_agent_host: true
 enable_agent_spaces: false
@@ -77,6 +79,8 @@ firewall_lan_subnet: "192.168.1.0/24"
 tailscale_tags: ["tag:server"]     # must exist in your tailnet policy's tagOwners
 # tailscale_exit_node: true
 # tailscale_advertise_routes: ["192.168.1.0/24"]
+# The tailnet policy: cp tailscale-policy.example.hujson tailscale-policy.hujson, put your login in
+# its tests; the role pushes it once the OAuth client is in secrets.yml.
 
 # --- cloudflare_tunnel ------------------------------------------------------
 # The token goes into secrets.yml; the public hostnames are set in the Cloudflare dashboard.

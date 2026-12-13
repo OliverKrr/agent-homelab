@@ -61,3 +61,6 @@
       {{ raspberry_pi_cmdline }} changed; the flags apply after the next reboot. Verify then with
       `grep memory /sys/fs/cgroup/cgroup.controllers` and `cat /proc/pressure/memory`.
   when: cgroup_cmdline.changed or psi_cmdline.changed
+
+- name: Wi-Fi fallback and the journal
+  ansible.builtin.import_tasks: fallback-journal.yml

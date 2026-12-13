@@ -103,3 +103,16 @@ over, healthchecks timed out and the restart loop began. Reclaim protection is a
 lessons).
 
 In the blueprint: `container_memory_low_mb` and the `system.slice` drop-in in the `base` role.
+
+## A hard power loss leaves NUL bytes in Docker's json-file logs, and `docker logs` stops
+
+After a power cut, `docker logs` fails for a container with
+`invalid character '\x00' looking for beginning of value`, `--tail` and `--since` included, so the
+container looks log-less exactly when you need its logs. Blocks ext4 had allocated before the crash
+came back as zeros, and one such line breaks Docker's reader for the whole file. Find them with
+`grep -c -aP '\x00' "$(docker inspect -f '{{.LogPath}}' <container>)"`. Drop the lines before Docker
+starts; on a running container rewrite the file in place (same inode), never with `sed -i` or a
+rename, because dockerd keeps writing to the inode it opened.
+
+In the blueprint: `docker-log-repair` in the `base` role, run once per boot before `docker.service`
+(`docker-log-repair --check` lists damaged files at any time).

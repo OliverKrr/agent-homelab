@@ -1,0 +1,43 @@
+// Tailnet policy for agent-homelab. Copy to tailscale-policy.hujson (gitignored), replace
+// you@example.com, and let the tailscale role push it (tailscale_policy_client_id/_secret in
+// secrets.yml), or paste it in the admin console (Access controls).
+//
+// Why it matters: the firewall role trusts tailscale0, so this policy is the only filter between
+// the tailnet and the host. Tailscale's default policy allows everything, so every device on the
+// tailnet, shared ones included, would reach every port on the host.
+{
+	"tagOwners": {
+		"tag:server": ["autogroup:admin"],
+	},
+
+	"grants": [
+		// Your own devices reach each other.
+		{"src": ["autogroup:member"], "dst": ["autogroup:self"], "ip": ["*"]},
+
+		// Admins reach the host on SSH (VNC and DevTools go through an SSH tunnel) and on HTTPS,
+		// if a reverse proxy serves tailnet names there.
+		{"src": ["autogroup:admin"], "dst": ["tag:server"], "ip": ["tcp:22", "tcp:443"]},
+
+		// Exit node (tailscale_exit_node): members may route their internet traffic through it.
+		{"src": ["autogroup:member"], "dst": ["autogroup:internet"], "ip": ["*"]},
+
+		// Subnet routes (tailscale_advertise_routes): name the LAN devices or the range, e.g.
+		// {"src": ["autogroup:admin"], "dst": ["192.168.1.0/24"], "ip": ["*"]},
+	],
+
+	// Approve the exit node and routes of tagged servers without a click in the console.
+	"autoApprovers": {
+		"exitNode": ["tag:server"],
+		// "routes": {"192.168.1.0/24": ["tag:server"]},
+	},
+
+	// Tailscale runs these on every change and rejects a policy that fails them. Keep one that
+	// proves your own access and one that proves the host's other ports stay closed.
+	"tests": [
+		{
+			"src": "you@example.com",
+			"accept": ["tag:server:22"],
+			"deny": ["tag:server:5900", "tag:server:9223"],
+		},
+	],
+}

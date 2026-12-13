@@ -16,6 +16,7 @@ silently, so they are worth reading before you change the matching role.
 - [nginx takes the first matching regex location, so deny rules go above `\.php$`](docker.md#nginx-takes-the-first-matching-regex-location-so-deny-rules-go-above-php)
 - [A container's swap limit decays to unlimited minutes after it starts](docker.md#a-containers-swap-limit-decays-to-unlimited-minutes-after-it-starts)
 - [A swap cap does not protect a container's code pages](docker.md#a-swap-cap-does-not-protect-a-containers-code-pages)
+- [A hard power loss leaves NUL bytes in Docker's json-file logs, and `docker logs` stops](docker.md#a-hard-power-loss-leaves-nul-bytes-in-dockers-json-file-logs-and-docker-logs-stops)
 
 ## Ansible
 
@@ -32,6 +33,7 @@ silently, so they are worth reading before you change the matching role.
 - [nginx behind Docker's NAT logs the bridge address as every client](debian.md#nginx-behind-dockers-nat-logs-the-bridge-address-as-every-client)
 - [Raspberry Pi OS ships the memory cgroup controller disabled, so `mem_limit` is ignored](debian.md#raspberry-pi-os-ships-the-memory-cgroup-controller-disabled-so-mem_limit-is-ignored)
 - [A memory stall never trips the hardware watchdog; earlyoom does](debian.md#a-memory-stall-never-trips-the-hardware-watchdog-earlyoom-does)
+- [Raspberry Pi OS keeps the journal in RAM, so a crash takes the evidence with it](debian.md#raspberry-pi-os-keeps-the-journal-in-ram-so-a-crash-takes-the-evidence-with-it)
 
 ## Network
 
@@ -43,7 +45,9 @@ silently, so they are worth reading before you change the matching role.
 - [Server-sent events stream through cloudflared without changing its settings](network.md#server-sent-events-stream-through-cloudflared-without-changing-its-settings)
 - [Tailscale reaches a host on a line without a public IPv4](network.md#tailscale-reaches-a-host-on-a-line-without-a-public-ipv4)
 - [ufw drops tailnet traffic unless it trusts `tailscale0`](network.md#ufw-drops-tailnet-traffic-unless-it-trusts-tailscale0)
+- [Keep the tailnet policy in git, with tests, and push it through the API](network.md#keep-the-tailnet-policy-in-git-with-tests-and-push-it-through-the-api)
 - [Trust an identity header only on a port that only the proxy's user can reach](network.md#trust-an-identity-header-only-on-a-port-that-only-the-proxys-user-can-reach)
+- [Two interfaces in one subnet: a repeater makes the host lose its wired LAN route](network.md#two-interfaces-in-one-subnet-a-repeater-makes-the-host-lose-its-wired-lan-route)
 
 ## Claude Code hosting
 

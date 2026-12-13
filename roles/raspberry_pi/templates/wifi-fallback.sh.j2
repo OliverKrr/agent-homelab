@@ -1,0 +1,26 @@
+#!/bin/bash
+# Managed by agent-homelab (Ansible), raspberry_pi role; edits are overwritten.
+# Wi-Fi radio off while the cable works, on without it. Silent while all is well.
+# Carrier but no address leaves the radio alone: the router is down, and Wi-Fi uses the same router.
+set -u
+dev={{ raspberry_pi_wired_interface }}
+notify=/usr/local/sbin/host-notify
+carrier=$(cat "/sys/class/net/$dev/carrier" 2>/dev/null || echo 0)
+addr=$(ip -4 -o addr show dev "$dev" scope global 2>/dev/null | awk '{print $4; exit}')
+radio=$(nmcli radio wifi 2>/dev/null) || exit 0
+if [ "$carrier" = 1 ] && [ -n "$addr" ]; then
+  [ "$radio" = enabled ] || exit 0
+  nmcli radio wifi off
+  logger -t wifi-fallback "$dev up with $addr: Wi-Fi radio off"
+  [ -x "$notify" ] && "$notify" ok --key wifi-fallback --source wifi-fallback \
+    --note "Back on the cable ($addr); Wi-Fi off again." || true
+elif [ "$carrier" != 1 ]; then
+  [ "$radio" = disabled ] || exit 0
+  nmcli radio wifi on
+  logger -t wifi-fallback "$dev has no carrier: Wi-Fi radio on"
+  [ -x "$notify" ] && printf '%s has no carrier (cable out or the switch port is dead). Wi-Fi switched on at %s.\n' "$dev" "$(date -Is)" |
+    "$notify" send --level orange --key wifi-fallback --source wifi-fallback \
+      --title "The host runs on Wi-Fi: the LAN cable has no link" \
+      --impact "Everything keeps working over Wi-Fi, a little slower. Wi-Fi goes off again by itself once the cable is back." \
+      --action "None if you unplugged it on purpose; otherwise check the cable and the switch." || true
+fi

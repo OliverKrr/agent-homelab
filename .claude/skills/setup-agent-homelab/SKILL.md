@@ -31,7 +31,8 @@ checks.
    | several topics, one login each, cheap to add | `enable_agent_spaces`, one `claude_spaces` entry per topic (they share the `spaces` user, so at most one browser between them) |
    | a Raspberry Pi | `enable_raspberry_pi` only when `/boot/firmware/cmdline.txt` exists |
    | no containers | `base_docker: false`, `enable_monitoring` keeps only the memory reset |
-   | reach it from outside home | `enable_tailscale`; `enable_firewall` only after Tailscale works (step 6) |
+   | reach it from outside home | `enable_tailscale`, a `tailscale-policy.hujson` from the example with their login in `tests`; `enable_firewall` only after Tailscale works (step 6) |
+   | a Raspberry Pi on cable that also has Wi-Fi set up | `raspberry_pi_wifi_fallback: true` |
    | publish a site from it | `enable_cloudflare_tunnel`, `firewall_https_sources` at `[lan]` at most |
 
 3. **Write the local files.** `cp inventory.example.ini inventory.ini` and
@@ -68,6 +69,8 @@ checks.
      `just deploy --tags <role>` again;
    - Tailscale without an auth key: `sudo tailscale up --advertise-tags=<tags> --hostname=<host>`
      and the URL it prints; exit node or routes: approve them in the admin console;
+   - Tailscale without a policy OAuth client: paste `tailscale-policy.hujson` in the admin console
+     (Access controls); the default policy lets every tailnet device reach every port of the host;
    - a tunnel: create it in the Cloudflare dashboard (Zero Trust, Networks, Tunnels), put its token
      into `secrets.yml` with `just edit-secrets`, `just deploy --tags cloudflare_tunnel`, then add a
      public hostname per site pointing at the local service;
@@ -86,6 +89,8 @@ checks.
   the account), with `smtp_host: smtp.gmail.com`, port 587.
 - `tailscale_authkey`: optional; admin console, Settings, Keys, a tagged auth key with the tags in
   `tailscale_tags`. Empty: the person joins by hand in step 7.
+- `tailscale_policy_client_id`, `tailscale_policy_client_secret`: optional; admin console, Settings,
+  Trust credentials, an OAuth client with the `policy_file` scope. Empty: the policy is pasted by hand.
 - `cloudflare_tunnel_token`: optional at first; the tunnel's token from the dashboard, the long
   string in its install command. Empty: cloudflared is installed and waits (step 7).
 - `healthchecks_api_key`: a read-write API key of their healthchecks.io project (Settings, API

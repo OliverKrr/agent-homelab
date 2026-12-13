@@ -20,3 +20,10 @@ tailscale_advertise_routes: []
 # SNAT for subnet routes (Tailscale's default). Off only if your LAN router routes the tailnet range
 # 100.64.0.0/10 back to this host, so LAN devices see the client's own tailnet address.
 tailscale_snat_subnet_routes: true
+
+# The tailnet policy, kept in git and pushed through the API on every deploy of this role. Needs an
+# OAuth client with the policy_file scope (admin console, Settings, Trust credentials) as
+# tailscale_policy_client_id / tailscale_policy_client_secret in secrets.yml; without them, or
+# without the file, the play says so and the policy stays as it is. Start from
+# tailscale-policy.example.hujson. Console edits are overwritten by the next deploy.
+tailscale_policy_file: "{{ playbook_dir }}/tailscale-policy.hujson"

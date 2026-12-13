@@ -1,0 +1,70 @@
+#!/usr/bin/python3 -I
+"""Drop NUL-corrupted lines from Docker's json-file logs after a hard shutdown (base role).
+
+A power loss can leave blocks ext4 had allocated but not written as zeros. One such line makes
+Docker's log reader fail, and `docker logs` then fails for the whole container.
+
+docker-log-repair           repair; refuses while docker.service is active (runs at boot before it)
+docker-log-repair --check   list the damaged files only (safe at any time)
+DOCKER_LOG_ROOT overrides /var/lib/docker/containers (tests).
+"""
+import glob
+import json
+import os
+import subprocess
+import sys
+
+root = os.environ.get("DOCKER_LOG_ROOT", "/var/lib/docker/containers")
+check = "--check" in sys.argv[1:]
+notify = "/usr/local/sbin/host-notify"
+
+
+def name_of(path):
+    try:
+        with open(os.path.join(os.path.dirname(path), "config.v2.json")) as f:
+            return json.load(f)["Name"].lstrip("/")
+    except Exception:
+        return os.path.basename(os.path.dirname(path))[:12]
+
+
+def has_nul(path):
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            if b"\0" in chunk:
+                return True
+    return False
+
+
+if not check and "DOCKER_LOG_ROOT" not in os.environ:
+    if subprocess.run(["systemctl", "is-active", "--quiet", "docker.service"]).returncode == 0:
+        sys.exit("docker.service is running: repair only before it starts (or use --check)")
+
+report = []
+for path in sorted(glob.glob(os.path.join(root, "*", "*-json.log*"))):
+    if path.endswith((".gz", ".repair")) or not has_nul(path):
+        continue
+    if check:
+        report.append(f"{name_of(path)}: NUL bytes in {os.path.basename(path)}")
+        continue
+    with open(path, "rb") as f:
+        lines = f.read().split(b"\n")
+    keep = [line for line in lines if b"\0" not in line]
+    st = os.stat(path)
+    tmp = path + ".repair"
+    with open(tmp, "wb") as f:
+        f.write(b"\n".join(keep))
+        f.flush()
+        os.fsync(f.fileno())
+    os.chown(tmp, st.st_uid, st.st_gid)
+    os.chmod(tmp, st.st_mode & 0o7777)
+    os.replace(tmp, path)
+    report.append(f"{name_of(path)}: dropped {len(lines) - len(keep)} line(s) from {os.path.basename(path)}")
+
+print("\n".join(report) if report else "no damaged container logs")
+if report and not check and "DOCKER_LOG_ROOT" not in os.environ and os.access(notify, os.X_OK):
+    subprocess.run(
+        [notify, "send", "--level", "green", "--key", "docker-log-repair",
+         "--source", "docker-log-repair", "--title", "Container logs repaired after a hard shutdown",
+         "--impact", "A few log lines from just before the power loss are gone; docker logs works again.",
+         "--action", "None."],
+        input="\n".join(report) + "\n", text=True, check=False)

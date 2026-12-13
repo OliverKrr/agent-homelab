@@ -3,6 +3,10 @@ base_locale: "en_GB.UTF-8"
 base_extra_packages: []
 # Docker from Debian's repos, plus the swap-limit watcher for containers.
 base_docker: true
+# Strict ARP (arp_ignore=1, arp_announce=2): needed on a host with two interfaces in one subnet,
+# e.g. cable and Wi-Fi on a Raspberry Pi; harmless with one. Off only for setups that rely on
+# answering ARP for an address on another interface (some load-balancer VIP schemes).
+base_arp_strict: true
 # Reclaim protection per container name, in MiB: what the kernel keeps in RAM for the serving
 # containers under memory pressure, e.g. {web: 192, db: 256}. Empty = none.
 container_memory_low_mb: {}

@@ -74,7 +74,24 @@ not cover traffic arriving on `tailscale0` from `100.x` addresses. Allow the int
 `ufw allow in on tailscale0` (`community.general.ufw` with `direction: in, interface: tailscale0`).
 The failure is silent; nothing logs a refusal you would look for.
 
+Trusting the interface makes the tailnet policy the only filter in front of the host, and
+Tailscale's default policy allows everything: every device on the tailnet, a shared one or a
+family member's phone included, reaches every port the host listens on. Narrow the policy before
+you rely on the trust (next lesson).
+
 In the blueprint: `firewall_trusted_interfaces: [tailscale0]` in the `firewall` role.
+
+## Keep the tailnet policy in git, with tests, and push it through the API
+
+Grant per destination (your own devices, the host's SSH and HTTPS, the exit node) and add `tests`:
+Tailscale runs them on every change and rejects a policy that fails, so one test that proves your
+own SSH access and one that proves the host's other ports stay closed guard both directions. Push
+the file from the playbook with an OAuth client that has the `policy_file` scope: validate first,
+then write with `If-Match` on the ETag you compared, so a console edit made in between fails the run
+instead of being lost. Compare whitespace-blind: Tailscale stores the file in its own layout, and a
+byte compare pushes on every deploy.
+
+In the blueprint: `tailscale-policy.example.hujson` and the `tailscale` role (`tailscale_policy_file`).
 
 ## Trust an identity header only on a port that only the proxy's user can reach
 
@@ -86,3 +103,18 @@ test end to end from a user device.
 
 In the blueprint: the `agent_browser` role's `cdp-guard` table applies the same per-uid rule to
 DevTools ports; the same rule protects an app port of your own.
+
+## Two interfaces in one subnet: a repeater makes the host lose its wired LAN route
+
+A host on cable and Wi-Fi in the same subnet suddenly sends all LAN traffic over Wi-Fi: the wired
+interface keeps its address and default route, but its LAN prefix route is gone. Linux answers ARP
+for any of its addresses on any interface, so the Wi-Fi side also answers for the wired address; a
+Wi-Fi repeater that rewrites its clients' MACs to its own passes that answer on, and
+NetworkManager's address-conflict detection on the wired side sees its own address claimed by
+another host and withdraws the route. The journal names it in one line,
+`conflict detected for IP address ... with host <the repeater's MAC>`, often days before anyone
+notices. `arp_ignore=1` and `arp_announce=2` end the flux, but did not hold after a power cut; only
+keeping Wi-Fi off while the cable works did.
+
+In the blueprint: `base_arp_strict` in the `base` role, `raspberry_pi_wifi_fallback` in the
+`raspberry_pi` role.

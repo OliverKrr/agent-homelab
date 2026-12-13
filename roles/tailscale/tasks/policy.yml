@@ -1,0 +1,109 @@
+---
+# Push tailscale_policy_file to the tailnet: compare with the live policy, let Tailscale validate it
+# (syntax and the file's tests) before anything is written, then replace the live one with If-Match
+# on the ETag that was compared, so a console edit made in between fails the run (412) instead of
+# being lost.
+
+- name: Is the policy file there?
+  ansible.builtin.stat:
+    path: "{{ tailscale_policy_file }}"
+  delegate_to: localhost
+  become: false
+  register: tailscale_policy_stat
+
+- name: Decide whether to push the policy
+  ansible.builtin.set_fact:
+    tailscale_policy_enabled: >-
+      {{ tailscale_policy_stat.stat.exists
+         and (tailscale_policy_client_id | default('') | length > 0)
+         and (tailscale_policy_client_secret | default('') | length > 0) }}
+
+- name: Policy not pushed
+  ansible.builtin.debug:
+    msg: >-
+      The tailnet policy is not managed here ({{ 'no OAuth client in secrets.yml'
+      if tailscale_policy_stat.stat.exists else tailscale_policy_file ~ ' does not exist' }}).
+      Tailscale's default policy lets every tailnet device reach every port on this host, because
+      the firewall trusts tailscale0: start from tailscale-policy.example.hujson.
+  when: not (tailscale_policy_enabled | bool)
+
+- name: Push the policy
+  when: tailscale_policy_enabled | bool
+  block:
+    - name: Get an API token from the OAuth client
+      ansible.builtin.uri:
+        url: https://api.tailscale.com/api/v2/oauth/token
+        method: POST
+        body_format: form-urlencoded
+        body:
+          client_id: "{{ tailscale_policy_client_id }}"
+          client_secret: "{{ tailscale_policy_client_secret }}"
+          grant_type: client_credentials
+        return_content: true
+      register: tailscale_policy_token
+      check_mode: false
+      no_log: true
+
+    - name: Read the live policy and its ETag
+      ansible.builtin.uri:
+        url: https://api.tailscale.com/api/v2/tailnet/-/acl
+        headers:
+          Authorization: "Bearer {{ tailscale_policy_token.json.access_token }}"
+          Accept: application/hujson
+        return_content: true
+      register: tailscale_policy_live
+      check_mode: false
+      no_log: true
+
+    # Whitespace-blind: Tailscale stores the file in its own layout, so a byte compare would push on
+    # every deploy.
+    - name: Compare with the policy file
+      ansible.builtin.set_fact:
+        tailscale_policy_differs: >-
+          {{ (tailscale_policy_live.content | regex_replace('\s+', ''))
+             != (lookup('ansible.builtin.file', tailscale_policy_file) | regex_replace('\s+', '')) }}
+
+    # Runs in check mode too: validating writes nothing, and a dry run should catch a broken file.
+    - name: Validate the file (syntax and its tests)
+      ansible.builtin.uri:
+        url: https://api.tailscale.com/api/v2/tailnet/-/acl/validate
+        method: POST
+        headers:
+          Authorization: "Bearer {{ tailscale_policy_token.json.access_token }}"
+          Content-Type: application/hujson
+        body: "{{ lookup('ansible.builtin.file', tailscale_policy_file) }}"
+        return_content: true
+        status_code: [200, 400]
+      register: tailscale_policy_validate
+      check_mode: false
+      no_log: true
+      when: tailscale_policy_differs | bool
+
+    - name: Stop unless Tailscale accepted the file
+      ansible.builtin.assert:
+        that:
+          - tailscale_policy_validate.status == 200
+          - (tailscale_policy_validate.content | trim) in ['', '{}']
+        fail_msg: "Tailscale rejected {{ tailscale_policy_file }}: {{ tailscale_policy_validate.content | trim }}"
+        success_msg: The policy is valid and its tests pass
+      when: tailscale_policy_differs | bool
+
+    - name: Replace the live policy
+      ansible.builtin.uri:
+        url: https://api.tailscale.com/api/v2/tailnet/-/acl
+        method: POST
+        headers:
+          Authorization: "Bearer {{ tailscale_policy_token.json.access_token }}"
+          Content-Type: application/hujson
+          If-Match: "{{ tailscale_policy_live.etag }}"
+        body: "{{ lookup('ansible.builtin.file', tailscale_policy_file) }}"
+        status_code: 200
+      changed_when: true
+      no_log: true
+      when: tailscale_policy_differs | bool and not ansible_check_mode
+
+    - name: Would replace the live policy (check mode)
+      ansible.builtin.debug:
+        msg: The live tailnet policy differs from {{ tailscale_policy_file }}; a deploy would replace it.
+      changed_when: true
+      when: tailscale_policy_differs | bool and ansible_check_mode

@@ -65,3 +65,13 @@ and free swap; tell it to prefer the things that grow (Claude, Chromium) and to 
 Docker, SSH and the VPN.
 
 In the blueprint: earlyoom with a kill mailer in the `base` role (`memory.yml`).
+
+## Raspberry Pi OS keeps the journal in RAM, so a crash takes the evidence with it
+
+After an unplanned reboot `journalctl -b -1` has nothing: Raspberry Pi OS ships
+`Storage=volatile` for journald (`/usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf`)
+to spare the SD card. The previous boot is still in `/var/log/syslog`, because journald forwards to
+rsyslog; read that first, or keep the journal on disk with a size cap.
+
+In the blueprint: `raspberry_pi_persistent_journal` in the `raspberry_pi` role (off by default); the
+`base` role installs rsyslog.
