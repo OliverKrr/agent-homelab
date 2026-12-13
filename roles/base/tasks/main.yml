@@ -3,7 +3,9 @@
 
 - name: Install the base packages
   ansible.builtin.apt:
-    name: "{{ ['curl', 'ca-certificates', 'cron', 'locales', 'rsyslog', 'git', 'just', 'python3'] + base_extra_packages }}"
+    # acl: tasks that write into an agent's home run as that agent, and Ansible hands a non-root
+    # become user its temp files through setfacl when the login is not root.
+    name: "{{ ['acl', 'curl', 'ca-certificates', 'cron', 'locales', 'rsyslog', 'git', 'just', 'python3'] + base_extra_packages }}"
     state: present
     update_cache: true
     cache_valid_time: 3600
