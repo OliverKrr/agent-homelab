@@ -32,3 +32,22 @@ the cooldown for every image at once.
 source-built service never sees a patched `python:*-slim` or `node:*-slim` until someone pulls it;
 and a plain `pip install .` in a Dockerfile, or Go modules, have no age gate at all. Pull and
 age-check base images before a rebuild, and list the paths no cooldown covers so they get looked at.
+
+## A lockfile bump fixes nothing until the deploy installs from the lockfile
+
+Updating `uv.lock` or `package-lock.json` for a security fix only helps if the host installs exactly
+those versions. `pip install ./src` reads `pyproject.toml`'s ranges and keeps any dependency that is
+already installed, so a venv on the host can stay on the vulnerable version through every deploy.
+Install from the lock: `uv sync --frozen` or `npm ci` in an image, or, where the host has only pip,
+`uv export --frozen --no-dev --no-emit-project` to a hashed requirements file and
+`pip install --require-hashes -r` it before the package itself. After a dependency deploy, read the
+installed versions on the host rather than trusting the deploy's success.
+
+## Clear a Dependabot backlog with one lockfile refresh
+
+Dependabot opens one pull request per update or group, and all of them touch the same lockfile:
+merge one and the rest conflict until Dependabot rebases them. Refresh the lockfile once on the main
+branch instead (`npm update`, `uv lock --upgrade`, `go get -u ./...`), run the checks, and push; the
+package managers' own cooldowns still apply. Leave the covered pull requests open: Dependabot closes
+them itself as up to date, while closing them by hand makes it comment on each one, and every comment
+is a notification.
