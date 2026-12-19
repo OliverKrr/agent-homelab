@@ -1,5 +1,7 @@
 # agent-homelab
 
+[![CI](https://github.com/OliverKrr/agent-homelab/actions/workflows/ci.yml/badge.svg)](https://github.com/OliverKrr/agent-homelab/actions/workflows/ci.yml)
+
 Run [Claude Code](https://code.claude.com) agents unattended on a small server at home, reachable from
 the Claude app on your phone, with the monitoring, security and self-maintenance that an always-on
 host needs. An Ansible project for any Debian 12/13 host, arm64 or amd64, extracted from a setup that runs
@@ -151,4 +153,4 @@ example trip included).
 
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE).
