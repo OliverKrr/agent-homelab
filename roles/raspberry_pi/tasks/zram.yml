@@ -1,0 +1,32 @@
+---
+# rpi-swap reads its settings at boot only, see swap.conf(5).
+- name: Size of the compressed swap (zram)
+  when: raspberry_pi_zram_mb | int > 0
+  block:
+    - name: Create the swap drop-in directory
+      ansible.builtin.file:
+        path: /etc/rpi/swap.conf.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Set the zram size
+      ansible.builtin.copy:
+        dest: /etc/rpi/swap.conf.d/50-homelab.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by agent-homelab (Ansible); takes effect at the next boot
+          [Zram]
+          FixedSizeMiB={{ raspberry_pi_zram_mb }}
+          {% if raspberry_pi_zram_writeback %}
+          WritebackPeriodicInterval={{ raspberry_pi_zram_writeback }}
+          {% endif %}
+      register: pi_zram
+
+    - name: Report that the swap size needs a reboot
+      ansible.builtin.debug:
+        msg: "Swap size changed; after the next reboot `swapon --show` lists it."
+      when: pi_zram.changed and not ansible_check_mode

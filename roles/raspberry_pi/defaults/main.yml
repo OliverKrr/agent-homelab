@@ -13,6 +13,9 @@ raspberry_pi_wired_interface: eth0
 # full the kernel evicts running code instead and the host crawls. A size in MB here replaces it: 4096 suits
 # a 4 GB board (it takes about a third of that as RAM when full); stay below twice the RAM. Applies at the next boot.
 raspberry_pi_zram_mb: 0
+# With raspberry_pi_zram_mb: how often idle pages move from zram to the swap file on disk, which gives their
+# RAM back, e.g. "6h". Empty keeps the system's 24 h.
+raspberry_pi_zram_writeback: ""
 
 # Raspberry Pi OS keeps the systemd journal in RAM (Storage=volatile, to spare the SD card), so
 # `journalctl -b -1` is empty after a crash; the previous boot is only in /var/log/syslog. true keeps
