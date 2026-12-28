@@ -35,6 +35,9 @@ cve_watch_stack_dir: ""
 cve_watch_briefing: false
 cve_watch_briefing_hour: 7
 cve_watch_model: opus
+# A file on the host that already holds such a token, instead of cve_watch_claude_token: for a host where a sign-in
+# there writes it. Read as root at each run.
+cve_watch_claude_token_file: ""
 # What a reader of advisories must know and no scan shows: what is reachable from where, which features
 # are on. It is sent to the model, so keep names and addresses out. Empty: the list of published ports.
 cve_watch_exposure: ""
@@ -49,6 +52,14 @@ cve_watch_autofix_min_age_hours: 24
 cve_watch_autofix_skip: []
 # Unit pattern that pauses autofix while active, for a host that deploys to itself, e.g. "deploy-*".
 cve_watch_autofix_pause_units: ""
+# A lock file (flock) that your other programs hold while they change the stack; autofix takes it for each swap.
+cve_watch_change_lock: ""
+# A program of yours that decides when a verified fix goes in (order, record, collisions with other changes). Empty:
+# autofix decides. With a directory, the swap is planned there and the program starts `cve-autofix --apply`; the head of
+# files/cve-autofix.sh describes both files. If it hangs or dies, autofix goes on by itself.
+cve_watch_decider_dir: ""
+# A file it touches at least every 15 minutes.
+cve_watch_decider_alive: "{{ cve_watch_decider_dir }}/alive"
 cve_watch_rebuild_hour: 2           # nightly check for source-built services
 
 # The unprivileged user the Claude runs use: no sudo, no docker, nothing in its home but the CLI.

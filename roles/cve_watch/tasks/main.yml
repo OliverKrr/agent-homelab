@@ -7,11 +7,13 @@
   ansible.builtin.assert:
     that:
       - cve_watch_trivy_sha256[cve_watch_arch] is defined
-      - not (cve_watch_briefing | bool or cve_watch_autofix | bool) or cve_watch_claude_token | default('') | length > 0
+      - >-
+        not (cve_watch_briefing | bool or cve_watch_autofix | bool)
+        or (cve_watch_claude_token | default('') ~ cve_watch_claude_token_file) | length > 0
       - not cve_watch_autofix | bool or cve_watch_stack_dir | length > 0
     fail_msg: >-
       cve_watch runs on amd64 and arm64; the briefing and autofix need cve_watch_claude_token
-      (secrets.yml), and autofix needs cve_watch_stack_dir.
+      (secrets.yml) or cve_watch_claude_token_file, and autofix needs cve_watch_stack_dir.
     quiet: true
 
 - name: Install what the scripts use
@@ -44,6 +46,16 @@
     - { path: /etc/cve-watch, mode: "0700" }
     - { path: /var/lib/cve-watch, mode: "0700" }
     - { path: /var/cache/trivy, mode: "0700" }
+
+- name: Create the decider's directory
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  loop: ["{{ cve_watch_decider_dir }}", "{{ cve_watch_decider_dir }}/plans", "{{ cve_watch_decider_dir }}/answers"]
+  when: cve_watch_decider_dir | length > 0
 
 - name: Write the settings
   ansible.builtin.template:

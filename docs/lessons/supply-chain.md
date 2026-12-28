@@ -26,7 +26,12 @@ fix service, tag and digest before it runs, so a poisoned advisory page cannot w
 allow. Pull that one image by hand rather than running a stack-wide `pull` and recreate, which skips
 the cooldown for every image at once.
 
-In the blueprint: `cve-autofix` in the `cve_watch` role (off by default).
+If another program coordinates the changes on the host, let it decide when the fix goes in, not whether it
+is safe: the gates run before it is asked and again before the swap, and when it stops answering the
+fix goes in without it. Otherwise a hung coordinator turns into an open vulnerability.
+
+In the blueprint: `cve-autofix` in the `cve_watch` role (off by default; `cve_watch_decider_dir` for the
+coordinator).
 
 ## A scanner misses vulnerabilities in a vendor's own packages
 

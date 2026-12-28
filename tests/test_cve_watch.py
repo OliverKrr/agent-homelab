@@ -6,12 +6,14 @@ They need Linux (GNU date and awk, flock) with bash, jq and PyYAML; elsewhere th
 """
 
 import datetime
+import fcntl
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from typing import Any
@@ -216,7 +218,9 @@ class CveWatch(unittest.TestCase):
         conf = {
             "STACK_DIR": str(self.dir / "stack"), "DIGEST_AT": "never", "BRIEFING": "on", "CLAUDE_USER": "cvewatch",
             "CLAUDE_BIN": str(self.dir / "bin/claude"), "CLAUDE_CHANNEL": "stable", "CLAUDE_MODEL": "opus",
-            "AUTOFIX": "on", "AUTOFIX_MIN_AGE_H": "24", "AUTOFIX_SKIP": "", "PAUSE_UNITS": "", **changes,
+            "AUTOFIX": "on", "AUTOFIX_MIN_AGE_H": "24", "AUTOFIX_SKIP": "", "PAUSE_UNITS": "",
+            "TOKEN_FILE": str(self.dir / "conf/claude-token"), "DECIDER_DIR": "", "DECIDER_ALIVE": "", "CHANGE_LOCK": "",
+            **changes,
         }  # fmt: skip
         (self.dir / "conf/cve-watch.conf").write_text("".join(f"{k}='{v}'\n" for k, v in conf.items()))
 
@@ -227,11 +231,12 @@ class CveWatch(unittest.TestCase):
             "CVE_WATCH_PATH": f"{self.dir}/bin:{os.environ['PATH']}",
             "CVE_WATCH_LIB": str(FILES / "cve-lib.sh"), "CVE_WATCH_CONF_DIR": str(self.dir / "conf"),
             "CVE_WATCH_STATE": str(self.dir / "state"), "CVE_WATCH_CACHE": str(self.dir / "cache"),
-            "CVE_WATCH_HEALTH_TRIES": "2", "PATH": "/usr/bin:/bin",
+            "CVE_WATCH_HEALTH_TRIES": "2", "CVE_WATCH_LOCK_WAIT": "1", "PATH": "/usr/bin:/bin",
         }  # fmt: skip
         done = subprocess.run(
             ["bash", str(FILES / f"{name}.sh"), *args], check=False, env=env, capture_output=True, text=True
         )
+        self.code = done.returncode
         self.world = json.loads((self.dir / "world.json").read_text())
         self.assertNotIn("secrets", done.stdout + done.stderr)
         return done.stdout + done.stderr
@@ -434,6 +439,110 @@ class CveWatch(unittest.TestCase):
         self.run_script("cve-autofix", "--rebuild")
         self.assertNotIn("built", self.world)
         self.assertEqual(self.running("app"), "sha256:app1")
+
+    def test_a_held_change_lock_delays_the_swap_and_no_more(self):
+        lock = self.dir / "change.lock"
+        self.configure(CHANGE_LOCK=str(lock))
+        self.scan()
+        with lock.open("w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            out = self.run_script("cve-autofix")
+        self.assertIn("is still held", out)
+        self.assertEqual(self.running("web"), "sha256:web2", out)
+
+    # ---------------------------------------------------------------- a decider of the host's own
+    def decider(self, alive: bool = True) -> Path:
+        folder = self.dir / "decider"
+        folder.mkdir()
+        if alive:
+            (folder / "alive").touch()
+        self.configure(DECIDER_DIR=str(folder), DECIDER_ALIVE=str(folder / "alive"))
+        self.scan()
+        return folder
+
+    def answer(self, folder: Path, answer: str, digest: str = "sha256:d2"):
+        (folder / "answers/web.json").write_text(json.dumps({"digest": digest, "answer": answer}))
+
+    def age_plan(self, hours: int):
+        plan = self.dir / "state/plan-web.json"
+        plan.write_text(json.dumps(json.loads(plan.read_text()) | {"ts": int(time.time()) - hours * 3600}))
+
+    def test_plan_leaves_the_swap_to_the_decider(self):
+        folder = self.decider()
+        out = self.run_script("cve-autofix", "--plan")
+        self.assert_kept(out)
+        plan = json.loads((folder / "plans/web.json").read_text())
+        self.assertEqual((plan["digest"], plan["ref"]), ("sha256:d2", "nginx:stable"))
+        self.assertEqual(self.world["mails"], [])
+        out = self.run_script("cve-autofix", "--plan")
+        self.assertIn("waits for the decider", out)
+        self.assert_kept(out)
+
+        out = self.run_script("cve-autofix", "--apply", "web", "sha256:d2")
+        self.assertEqual((self.code, self.running("web")), (0, "sha256:web2"), out)
+        self.assertFalse((folder / "plans/web.json").exists())
+        self.assertIn("web updated", self.world["mails"][0]["title"])
+
+    def test_apply_carries_out_nothing_but_the_plan(self):
+        folder = self.decider()
+        self.run_script("cve-autofix", "--apply", "web", "sha256:d2")
+        self.assertEqual(self.code, 3)
+        self.run_script("cve-autofix", "--plan")
+        # The decider's copy is not believed.
+        plan = folder / "plans/web.json"
+        plan.write_text(plan.read_text().replace("sha256:d2", "sha256:evil"))
+        self.assert_kept(self.run_script("cve-autofix", "--apply", "web", "sha256:evil"))
+        self.assertEqual(self.code, 3)
+        # Docker Hub serves another image by now.
+        self.world["hub"][HUB.format("nginx", "stable")]["digest"] = "sha256:d9"
+        self.assert_kept(self.run_script("cve-autofix", "--apply", "web", "sha256:d2"))
+        self.assertEqual(self.code, 3)
+
+    def test_apply_reports_a_rollback(self):
+        self.decider()
+        self.run_script("cve-autofix", "--plan")
+        self.world["images"]["sha256:web2"]["health"] = "unhealthy"
+        self.assert_kept(self.run_script("cve-autofix", "--apply", "web", "sha256:d2"))
+        self.assertEqual(self.code, 1)
+
+    def test_a_dead_decider_stops_no_fix(self):
+        folder = self.decider()
+        self.run_script("cve-autofix", "--plan")
+        self.answer(folder, "wait", "sha256:older")
+        old = time.time() - 16 * 60
+        os.utime(folder / "alive", (old, old))
+        out = self.run_script("cve-autofix", "--plan")
+        self.assertEqual(self.running("web"), "sha256:web2", out)
+        self.assertIn("no sign of life", self.world["mails"][0]["text"])
+        self.assertEqual(self.world["mails"][0]["level"], "green")
+
+    def test_a_decider_that_never_ran_stops_no_fix(self):
+        self.decider(alive=False)
+        out = self.run_script("cve-autofix", "--plan")
+        self.assertEqual(self.running("web"), "sha256:web2", out)
+
+    def test_a_silent_decider_is_overruled_after_12_hours(self):
+        self.decider()
+        self.run_script("cve-autofix", "--plan")
+        self.age_plan(11)
+        self.assert_kept(self.run_script("cve-autofix", "--plan"))
+        self.age_plan(12)
+        out = self.run_script("cve-autofix", "--plan")
+        self.assertEqual(self.running("web"), "sha256:web2", out)
+        self.assertEqual(self.world["mails"][0]["level"], "orange")
+
+    def test_an_answer_holds_the_fix(self):
+        for answer in ("no", "wait"):
+            with self.subTest(answer=answer):
+                self.setUp()
+                folder = self.decider()
+                self.run_script("cve-autofix", "--plan")
+                self.answer(folder, answer)
+                self.age_plan(48)
+                self.assert_kept(self.run_script("cve-autofix", "--plan"))
+                self.answer(folder, answer, "sha256:other")  # an answer about another image counts for nothing
+                self.run_script("cve-autofix", "--plan")
+                self.assertEqual(self.running("web"), "sha256:web2")
 
 
 if __name__ == "__main__":
