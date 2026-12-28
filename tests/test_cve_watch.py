@@ -113,7 +113,7 @@ def curl():
 
 def trivy():
     found = world["images"].get(args[-1], world).get("cves", [])
-    print(json.dumps({"Results": [{"Vulnerabilities": [
+    print(json.dumps({"Results": [{"Class": world.get("kind", "os-pkgs"), "Vulnerabilities": [
         {"Severity": s, "VulnerabilityID": i, "PkgName": p, "InstalledVersion": "1", "FixedVersion": "2",
          "Title": "a title"} for s, i, p in found]}]}))
 
@@ -432,6 +432,16 @@ class CveWatch(unittest.TestCase):
         self.assertEqual(self.world["pulled"], ["python:3-slim"])  # once, and not the stage names
         self.assertEqual(self.running("app"), "sha256:app2", out)
         self.assertIn("app: not due", self.run_script("cve-autofix", "--rebuild"))
+
+    def test_a_hole_only_a_lockfile_closes_starts_no_daily_rebuild(self):
+        for kind, due in (("os-pkgs", True), ("lang-pkgs", False)):
+            with self.subTest(kind=kind):
+                self.setUp()
+                self.world["kind"] = kind
+                self.scan()
+                (self.dir / "state/rebuild-last.tsv").write_text(f"app\t{int(time.time()) - 86400}\n")
+                out = self.run_script("cve-autofix", "--rebuild")
+                self.assertEqual("app: not due" not in out, due, out)
 
     def test_rebuild_waits_for_a_young_base_image(self):
         self.scan()
