@@ -27,6 +27,7 @@ base_docker: true            # Docker and the compose plugin; false if no contai
 #   - "site=deb.nodesource.com"
 #   - "origin=Raspberry Pi Foundation,codename=${distro_codename}"
 unattended_reboot_time: "03:30"
+# base_sshd_hardening: true   # no root login over ssh; needs a deploy user with sudo, not root
 
 # --- notify -----------------------------------------------------------------
 alert_email_to: "you@example.com"

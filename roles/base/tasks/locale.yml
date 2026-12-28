@@ -1,0 +1,26 @@
+---
+# Pin the system locale and stop sshd from honouring locale variables forwarded by SSH clients
+# (macOS sends LC_CTYPE=UTF-8, which Linux does not know: "setlocale: cannot change locale").
+- name: Generate the system locale
+  community.general.locale_gen:
+    name: "{{ base_locale }}"
+    state: present
+
+# Debian 13 makes /etc/default/locale a link to /etc/locale.conf and recreates the link at every boot
+# (systemd-tmpfiles, L+ in debian.conf): write through it, or the old locale returns after a reboot.
+- name: Set the system default locale
+  ansible.builtin.copy:
+    dest: /etc/default/locale
+    follow: true
+    owner: root
+    group: root
+    mode: "0644"
+    content: "LANG={{ base_locale }}\n"
+
+- name: Stop sshd from accepting client-forwarded locale variables
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: '^#?\s*AcceptEnv\s+'
+    line: "AcceptEnv COLORTERM NO_COLOR"
+    validate: "/usr/sbin/sshd -t -f %s"
+  notify: Restart ssh

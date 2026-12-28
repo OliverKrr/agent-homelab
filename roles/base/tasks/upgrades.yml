@@ -32,12 +32,25 @@
       APT::Periodic::Unattended-Upgrade "1";
 
 - name: Install the unattended-upgrades watchdog
-  ansible.builtin.template:
-    src: unattended-upgrades-check.sh.j2
+  ansible.builtin.copy:
+    src: unattended-upgrades-check.sh
     dest: /usr/local/sbin/unattended-upgrades-check.sh
     owner: root
     group: root
     mode: "0755"
+
+# Root only: whoever knows the ping URL can report this host as healthy.
+- name: Write the settings of the watchdog
+  ansible.builtin.copy:
+    dest: /etc/unattended-upgrades-check.conf
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      # Managed by agent-homelab (Ansible)
+      HC_URL={{ healthchecks_unattended_url | default('', true) | quote }}
+      ADMIN_HINT={{ notify_admin_hint | default('your admin agent') | quote }}
+  no_log: true
 
 # After the apt-daily-upgrade window (randomised within about an hour after 06:00), so it grades
 # the night that has just happened.

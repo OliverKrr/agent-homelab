@@ -20,9 +20,11 @@ and bash uses exactly that for array length. Wrap the script body in a Jinja raw
 lines that need real variables outside it. Do not name the raw tags in a shell comment in the same
 file: Jinja reads them there too, and the rest of the file ships unrendered while the task reports
 `changed`. Verify by grepping the deployed file for `{{` and `{%`, not by rereading the source.
+Better still, make the script a plain file that reads its few settings from a file in `/etc`: then
+Jinja never sees it, and tests can run it as it is.
 
-In the blueprint: `base/templates/unattended-upgrades-check.sh.j2` (bash arrays) and
-`base/templates/docker-swapcap.sh.j2` (a Go-template `docker inspect` format) both use a raw block.
+In the blueprint: `base/files/unattended-upgrades-check.sh` (bash arrays) is such a plain file;
+`base/templates/docker-swapcap.sh.j2` (a Go-template `docker inspect` format) uses a raw block.
 
 ## `backup: true` fails on a vfat boot partition
 

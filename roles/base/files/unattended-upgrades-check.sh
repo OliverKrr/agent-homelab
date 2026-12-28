@@ -9,23 +9,17 @@
 # upgrade pipeline is *healthy*, and Healthchecks turns both "unhealthy" and "this
 # script stopped reporting at all" into one alert.
 #
-# Healthchecks check config that matches the cron below: period 1 day, grace 6 h.
-# Variable: healthchecks_unattended_url (optional). Problems also go out
+# Healthchecks check config that matches the cron job: period 1 day, grace 6 h.
+# Settings: /etc/unattended-upgrades-check.conf (HC_URL, optional; ADMIN_HINT). Problems also go out
 # through host-notify (key unattended-upgrades), so the watchdog is never silently
-# inert — an unconfigured watchdog is the failure it guards against.
-#
-# NOTE FOR EDITORS: the body below sits inside a Jinja raw block, because bash's
-# array-length syntax opens with a brace-hash pair that Jinja reads as a comment
-# tag and dies on ("Missing end of comment tag"). Anything you add that needs a
-# real Ansible variable has to sit outside that block, like HC_URL does. Do not name the raw tags in a comment either — Jinja has no idea this
-# is a shell script, so a tag written here still opens a block right here, which
-# silently ships the whole file unrendered.
+# inert: an unconfigured watchdog is the failure it guards against.
 set -u
 
-HC_URL="{{ healthchecks_unattended_url | default('') }}"
-{% raw %}
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+HC_URL=""
+ADMIN_HINT="your admin agent"
 LOG=/var/log/unattended-upgrades/unattended-upgrades.log
-
+REBOOT_FLAG=/var/run/reboot-required
 # The apt-daily-upgrade timer carries RandomizedDelaySec, so a run can land
 # anywhere in a ~1 h window; 36 h means "missed a whole night", not "ran late".
 MAX_LOG_AGE_HOURS=36
@@ -34,6 +28,9 @@ MAX_LOG_AGE_HOURS=36
 MAX_PENDING=25
 # Automatic-Reboot fires nightly, so a reboot flag should never survive two nights.
 MAX_REBOOT_PENDING_DAYS=2
+
+# shellcheck source=/dev/null
+. "${UNATTENDED_CHECK_CONF:-/etc/unattended-upgrades-check.conf}" 2>/dev/null || true
 
 problems=()
 details=()
@@ -62,15 +59,21 @@ details+=("apt-daily-upgrade.service result: ${result}")
 # --- 3. Are packages piling up? ----------------------------------------------
 # The check that catches a pattern matching nothing. NoLocking so it never
 # blocks on (or fights) a concurrent apt run; -s so it only simulates.
-pending=$(apt-get -s -o Debug::NoLocking=true upgrade 2>/dev/null | grep -c '^Inst')
+# A failing apt-get is a problem of its own: it lists nothing, which would look like "all up to date".
+if plan=$(apt-get -s -o Debug::NoLocking=true upgrade 2>&1); then
+  pending=$(grep -c '^Inst' <<<"$plan")
+else
+  pending=0
+  problems+=("apt-get cannot plan an upgrade: $(grep -m1 '^E:' <<<"$plan")")
+fi
 if [ "$pending" -gt "$MAX_PENDING" ]; then
   problems+=("${pending} packages pending upgrade (limit ${MAX_PENDING}) — check that the Origins-Pattern still matches: unattended-upgrade --dry-run -v")
 fi
 details+=("pending upgrades: ${pending}")
 
 # --- 4. Is a reboot stuck pending? -------------------------------------------
-if [ -f /var/run/reboot-required ]; then
-  rb_days=$(( ( now - $(stat -c %Y /var/run/reboot-required) ) / 86400 ))
+if [ -f "$REBOOT_FLAG" ]; then
+  rb_days=$(( ( now - $(stat -c %Y "$REBOOT_FLAG") ) / 86400 ))
   if [ "$rb_days" -ge "$MAX_REBOOT_PENDING_DAYS" ]; then
     problems+=("reboot has been required for ${rb_days} days despite Automatic-Reboot")
   fi
@@ -100,15 +103,14 @@ if [ -n "$HC_URL" ]; then
 fi
 # The mail goes through host-notify; healthchecks.io's check of the same name reports under the same key.
 if [ "${#problems[@]}" -gt 0 ]; then
-  printf '%s\n' "$body" | /usr/local/sbin/host-notify send --level orange --key unattended-upgrades \
+  printf '%s\n' "$body" | host-notify send --level orange --key unattended-upgrades \
     --source unattended-upgrades-check \
     --title "Security updates: ${problems[0]:0:90}" \
     --impact "Debian security fixes may not be installing." \
-    --action "None today; if this is still open in 24 h, have it looked at." \
+    --action "None today; if this is still open in 24 h, ask $ADMIN_HINT to look at it." \
     --status "${#problems[@]} problem(s); checked daily at 08:00" || true
 else
-  /usr/local/sbin/host-notify ok --key unattended-upgrades --source unattended-upgrades-check || true
+  host-notify ok --key unattended-upgrades --source unattended-upgrades-check || true
 fi
-{% endraw %}
 
 exit 0

@@ -1,6 +1,8 @@
 ---
 base_locale: "en_GB.UTF-8"
 base_extra_packages: []
+# No root login and no X11 forwarding over ssh. Needs a deploy user other than root.
+base_sshd_hardening: false
 # Docker from Debian's repos, plus the swap-limit watcher for containers.
 base_docker: true
 # Strict ARP (arp_ignore=1, arp_announce=2): needed on a host with two interfaces in one subnet,
