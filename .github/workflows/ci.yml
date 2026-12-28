@@ -9,19 +9,23 @@ permissions:
   contents: read
 
 jobs:
-  lint-test:
+  lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
       - name: yamllint
         run: uvx yamllint --strict .
+      # The `ansible` package brings the collections of requirements.yml from PyPI, so an outage of
+      # Ansible Galaxy does not stop CI.
       - name: ansible-lint
-        run: |
-          uvx --from ansible-core ansible-galaxy collection install -r requirements.yml -p .ansible/collections
-          uvx --with ansible-core ansible-lint
+        run: uvx --with ansible ansible-lint --offline
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
       - name: Tests (secret guard, host-watch, cve-watch)
         run: |
           sudo apt-get -qq update && sudo apt-get -qq install -y jq python3-yaml
@@ -31,5 +35,12 @@ jobs:
           for f in roles/*/files/*.sh roles/agent_host/files/claude-login roles/agent_host/files/claude-workspace-autosave; do
             bash -n "$f"
           done
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
       - name: gitleaks (full history)
         run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner

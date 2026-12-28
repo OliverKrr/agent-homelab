@@ -37,4 +37,4 @@ test-linux:
 # yamllint and ansible-lint, as in CI
 lint:
     uvx yamllint --strict .
-    uvx --with ansible-core ansible-lint
+    uvx --with ansible ansible-lint --offline
