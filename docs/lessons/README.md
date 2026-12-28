@@ -37,6 +37,7 @@ role.
 - [nginx behind Docker's NAT logs the bridge address as every client](debian.md#nginx-behind-dockers-nat-logs-the-bridge-address-as-every-client)
 - [Raspberry Pi OS ships the memory cgroup controller disabled, so `mem_limit` is ignored](debian.md#raspberry-pi-os-ships-the-memory-cgroup-controller-disabled-so-mem_limit-is-ignored)
 - [A memory stall never trips the hardware watchdog; earlyoom does](debian.md#a-memory-stall-never-trips-the-hardware-watchdog-earlyoom-does)
+- [MemAvailable says 43 % while the host is out of memory](debian.md#memavailable-says-43--while-the-host-is-out-of-memory)
 - [Raspberry Pi OS keeps the journal in RAM, so a crash takes the evidence with it](debian.md#raspberry-pi-os-keeps-the-journal-in-ram-so-a-crash-takes-the-evidence-with-it)
 - [Debian 13 puts the old locale back at every boot](debian.md#debian-13-puts-the-old-locale-back-at-every-boot)
 - [An alarm for host changes is read only when deploys explain themselves](debian.md#an-alarm-for-host-changes-is-read-only-when-deploys-explain-themselves)

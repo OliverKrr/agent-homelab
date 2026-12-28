@@ -61,8 +61,8 @@ What you get:
 
 | Role | What it does | Default |
 | --- | --- | --- |
-| `base` | packages, locale, earlyoom with a kill mailer, container swap-limit watcher, unattended-upgrades with a watchdog, strict ARP, boot-time repair of Docker logs after a power loss | on |
-| `raspberry_pi` | `cgroup_enable=memory` and `psi=1` on the kernel cmdline (vfat-safe backup), optional Wi-Fi-as-fallback and on-disk journal | off |
+| `base` | packages, locale, earlyoom with a kill mailer, `memory-short` (tells a real memory shortage from a full page cache), container swap-limit watcher, unattended-upgrades with a watchdog, strict ARP, boot-time repair of Docker logs after a power loss | on |
+| `raspberry_pi` | `cgroup_enable=memory` and `psi=1` on the kernel cmdline (vfat-safe backup), optional larger compressed swap, Wi-Fi-as-fallback and on-disk journal | off |
 | `notify` | msmtp to your SMTP relay, `host-notify`, digest and poll timers | on |
 | `agent_host` | Node.js, Claude Code per agent user, managed settings and the secret guard, the Remote Control units, nightly updater, `claude-login`, workspace autosave | on |
 | `agent_spaces` | the `spaces` user and one `claude-space@<name>` server per entry of `claude_spaces`, each with its own login, repo and deploy key | off |
@@ -138,6 +138,7 @@ The host now appears as a device in the Claude app.
 | Send yourself sample mails | `sudo host-notify test` |
 | Log a space in | `sudo claude-login -a <space> start`, then `... code` as above |
 | Sign a browser in to a site | `ssh -L 5902:127.0.0.1:5902 <admin>@<host>`, then a VNC viewer on `localhost:5902` |
+| Is memory short, and why | `sudo memory-short` (prints nothing when it is not) |
 | What holds the memory | `sudo claude-memory-reset status` |
 | List the healthchecks.io checks | `sudo healthchecks-ctl list` |
 | What changed on the host unexplained | `sudo host-watch show`, then `sudo host-watch accept --note "why"` |

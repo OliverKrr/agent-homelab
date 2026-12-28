@@ -21,7 +21,8 @@ report() { # $1 = body file
 }
 
 journalctl -t earlyoom -f -n 0 -o short-iso | while IFS= read -r line; do
-  case "$line" in *"sending SIG"*) ;; *) continue ;; esac
+  # "to process": at every start earlyoom also logs "sending SIGTERM when mem avail <= ...", no kill.
+  case "$line" in *"sending SIG"*" to process "*) ;; *) continue ;; esac
   body=$(mktemp)
   {
     echo "earlyoom ended a process on $(hostname) because memory ran short (available RAM and free"
@@ -32,7 +33,7 @@ journalctl -t earlyoom -f -n 0 -o short-iso | while IFS= read -r line; do
   } > "$body"
   # whatever else earlyoom reports in the next 15 s belongs to the same event
   while IFS= read -r -t 15 more; do
-    case "$more" in *"sending SIG"*|*"exited after"*|*"escalating"*) echo "${more%%, cmdline*}" >> "$body" ;; esac
+    case "$more" in *"sending SIG"*" to process "*|*"exited after"*|*"escalating"*) echo "${more%%, cmdline*}" >> "$body" ;; esac
   done
   report "$body"
   name=$(sed -n 's/.*sending SIG[A-Z]* to process [0-9]* uid [0-9]* "\([^"]*\)".*/\1/p' "$body" | head -1)

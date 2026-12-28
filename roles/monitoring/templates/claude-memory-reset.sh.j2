@@ -21,7 +21,7 @@
 # /etc/claude-agents/browsers (name user cdp_port backend_port).
 #
 #   claude-memory-reset nightly       restart every idle server, close every idle browser (cron)
-#   claude-memory-reset guard         only under memory pressure: the same for the largest idle
+#   claude-memory-reset guard         only when memory-short says so: the same for the largest idle
 #                                     one, a report at most every 6 h (cron)
 #   claude-memory-reset browser-idle  close browsers unused for BROWSER_IDLE_MIN (cron)
 #   claude-memory-reset status        show size and idleness, change nothing
@@ -32,8 +32,8 @@ IDLE_MIN={{ memory_reset_idle_min }}
 LOG=/var/log/claude-memory-reset.log
 STATE=/var/lib/claude-memory-reset
 BROWSERS=/etc/claude-agents/browsers
-GUARD_AVAIL_PCT={{ memory_reset_guard_avail_pct }}
-GUARD_SWAP_PCT={{ memory_reset_guard_swap_pct }}
+# A restarted server that is short of memory again at once would only be restarted in a loop.
+GUARD_REST=3600
 MAIL_EVERY=21600
 BROWSER_IDLE_MIN={{ browser_idle_close_min }}
 # More CPU than this per minute counts as use (an idle Chromium: about 1 s/min).
@@ -142,30 +142,31 @@ case "$MODE" in
     done ;;
 
   guard)
-    read -r total avail < <(awk '/^MemTotal/{t=$2} /^MemAvailable/{a=$2} END{print t, a}' /proc/meminfo)
-    read -r stotal sfree < <(awk '/^SwapTotal/{t=$2} /^SwapFree/{f=$2} END{print t, f}' /proc/meminfo)
-    [ "$stotal" -gt 0 ] || exit 0
-    [ $((avail * 100 / total)) -lt "$GUARD_AVAIL_PCT" ] && [ $(((stotal - sfree) * 100 / stotal)) -gt "$GUARD_SWAP_PCT" ] || exit 0
+    reason=$(memory-short) || exit 0
+    mkdir -p "$STATE"
+    now=$(date +%s)
     best="" best_mib=0
     for s in "${all[@]}"; do
       IFS='|' read -r unit label idle <<< "$s"
       [ "$idle" = 1 ] || continue
+      [ $((now - $(cat "$STATE/guard-$unit" 2>/dev/null || echo 0))) -ge "$GUARD_REST" ] || continue
       mib=$(unit_mib "$unit")
       [ "$mib" -gt "$best_mib" ] && { best=$s; best_mib=$mib; }
     done
     if [ -z "$best" ]; then
-      log "memory pressure (avail $((avail / 1024)) MiB, swap $(((stotal - sfree) / 1024)) MiB) but nothing idle to restart"
+      log "memory pressure ($reason) but nothing idle to restart"
       exit 0
     fi
     IFS='|' read -r unit label idle <<< "$best"
     before=$(free -m)
+    log "memory pressure ($reason)"
     reset_unit "$unit" "$label" "$best_mib"
-    mkdir -p "$STATE"
+    echo "$now" > "$STATE/guard-$unit"
     last=$(cat "$STATE/last-mail" 2>/dev/null || echo 0)
-    now=$(date +%s)
     if [ $((now - last)) -ge "$MAIL_EVERY" ]; then
       {
         echo "Memory pressure: restarted or closed ${unit} (${label}, ${best_mib} MiB anon+swap), which was idle."
+        echo "Why: ${reason}."
         echo "Open sessions resume by themselves, and a browser starts again on its next use. ${LOG} has every restart."
         echo; echo "-- before --"; echo "$before"
         echo; echo "-- now --"; sleep 20; "$0" status

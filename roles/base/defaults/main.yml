@@ -11,6 +11,13 @@ base_arp_strict: true
 # containers under memory pressure, e.g. {web: 192, db: 256}. Empty = none.
 container_memory_low_mb: {}
 
+# memory-short: memory counts as short when the swap is fuller than swap_pct AND either available RAM
+# is below avail_pct or programs waited for memory for stall_pct of the last 5 minutes. The monitoring
+# role's guard acts on it and the cve_watch role's jobs wait for it. A host without swap is never short.
+memory_short_avail_pct: "{{ memory_reset_guard_avail_pct | default(15) }}"  # the names until v1.1.0
+memory_short_swap_pct: "{{ memory_reset_guard_swap_pct | default(60) }}"
+memory_short_stall_pct: 5
+
 # earlyoom: SIGTERM when available RAM <= 8 % and free swap <= 15 %, SIGKILL at 4 % / 8 %.
 earlyoom_args: "-m 8,4 -s 15,8 -r 3600"
 earlyoom_prefer: ['claude', 'claude\.exe', 'chromium', 'chrome', 'node']

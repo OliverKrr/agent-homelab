@@ -66,6 +66,22 @@ Docker, SSH and the VPN.
 
 In the blueprint: earlyoom with a kill mailer in the `base` role (`memory.yml`).
 
+## MemAvailable says 43 % while the host is out of memory
+
+Load 20 on a 4 GB host, sessions time out, the disk reads 80 MB/s without pause, and `free` shows
+plenty available. The swap was full. With nowhere to put idle memory, the kernel evicts the code of
+running programs instead and reads it back moments later. `MemAvailable` counts that code as
+reclaimable, so no check built on it fires, earlyoom included. Judge by the swap's fill level together
+with the time programs wait for memory: `memory.pressure` of `system.slice` and `user.slice` under
+`/sys/fs/cgroup` (`psi=1` on a Raspberry Pi). The host-wide `/proc/pressure/memory` also counts the
+kernel's own reclaim and reads 6 to 7 % on a healthy host with a busy disk.
+
+Swap in compressed RAM fills by its uncompressed size: 2 GB full held only 0.6 GB of RAM, so a larger
+one was nearly free. What else helped: heavy jobs that wait until the shortage is over.
+
+In the blueprint: `memory-short` (`base` role), used by the guard in `monitoring` and the scans in
+`cve_watch`; `raspberry_pi_zram_mb` in the `raspberry_pi` role.
+
 ## Raspberry Pi OS keeps the journal in RAM, so a crash takes the evidence with it
 
 After an unplanned reboot `journalctl -b -1` has nothing: Raspberry Pi OS ships

@@ -1,0 +1,66 @@
+#!/bin/bash
+# Installed by the base role.
+# Is the host short of memory? One definition for everything that reacts to it: the memory guard
+# (claude-memory-reset guard, monitoring role) and the heavy jobs that can wait (cve_watch role; put
+# `memory-short wait 3600` in front of your own).
+#
+#   memory-short             exit 0 and print the reason when memory is short, exit 1 when it is not
+#   memory-short wait SECS   return once it is no longer short, after SECS at the latest (always
+#                            exit 0: a job is held back, never dropped)
+#
+# Short means the swap is fuller than SWAP_PCT and either
+#   - available RAM is below AVAIL_PCT, or
+#   - programs stalled on memory for STALL_PCT of the last 5 minutes: the higher value of the services
+#     (system.slice) and the login sessions (user.slice). /proc/pressure/memory, the whole host, also
+#     counts the kernel's own reclaim: 6-7 % with a busy disk, a third of the swap used and programs
+#     below 1 %. It is only printed, to compare.
+# Available RAM alone is blind here: it counts the page cache, which the kernel cannot give up when
+# it is the code of running programs. Seen on a 4 GB host: swap 100 % full, load 20, evicted code read
+# back from disk at 80 MB/s, and MemAvailable at 43 %.
+# The limits come from /etc/memory-short.conf (memory_short_* in the base role).
+set -u
+AVAIL_PCT=15
+SWAP_PCT=60
+STALL_PCT=5
+CONF=${MEMORY_SHORT_CONF:-/etc/memory-short.conf}
+# shellcheck source=/dev/null
+[ ! -r "$CONF" ] || . "$CONF"
+PROC=${MEMORY_SHORT_PROC:-/proc}       # all four overridable for tests/test_memory_short.py
+CGROUP=${MEMORY_SHORT_CGROUP:-/sys/fs/cgroup}
+INTERVAL=${MEMORY_SHORT_INTERVAL:-60}
+
+avg300() { # whole percent from the "some" line of a pressure file, nothing when it cannot be read
+  [ -r "$1" ] && sed -n 's/^some .*avg300=\([0-9]*\).*/\1/p' "$1" 2>/dev/null
+}
+
+short() {
+  local total avail stotal sfree avail_pct swap_pct host slice s stall=0
+  read -r total avail stotal sfree < <(awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} /^SwapTotal:/{s=$2} /^SwapFree:/{f=$2}
+    END{print t+0, a+0, s+0, f+0}' "$PROC/meminfo")
+  [ "$total" -gt 0 ] && [ "$stotal" -gt 0 ] || return 1
+  avail_pct=$((avail * 100 / total))
+  swap_pct=$(((stotal - sfree) * 100 / stotal))
+  # Absent without psi=1 on the kernel command line: then only available RAM decides.
+  for slice in system user; do
+    s=$(avg300 "$CGROUP/$slice.slice/memory.pressure")
+    [ "${s:-0}" -gt "$stall" ] && stall=$s
+  done
+  [ "$swap_pct" -gt "$SWAP_PCT" ] || return 1
+  [ "$avail_pct" -lt "$AVAIL_PCT" ] || [ "$stall" -ge "$STALL_PCT" ] || return 1
+  host=$(avg300 "$PROC/pressure/memory")
+  echo "swap ${swap_pct}% full, ${avail_pct}% RAM available, programs stalled on memory ${stall}% of the last 5 min (whole host ${host:-?}%)"
+}
+
+case "${1:-}" in
+  "") short ;;
+  wait)
+    case "${2:-}" in ''|*[!0-9]*) echo "usage: $0 [wait SECS]" >&2; exit 2 ;; esac
+    start=$SECONDS
+    while reason=$(short); do
+      [ $((SECONDS - start)) -lt "$2" ] || { echo "memory still short after $((SECONDS - start)) s, going ahead: $reason"; exit 0; }
+      [ -n "${said:-}" ] || { echo "waiting for memory (up to $2 s): $reason"; said=1; }
+      sleep "$INTERVAL"
+    done
+    [ -z "${said:-}" ] || echo "memory is fine again after $((SECONDS - start)) s" ;;
+  *) echo "usage: $0 [wait SECS]" >&2; exit 2 ;;
+esac

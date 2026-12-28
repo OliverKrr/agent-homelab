@@ -9,6 +9,11 @@ raspberry_pi_cmdline: /boot/firmware/cmdline.txt
 raspberry_pi_wifi_fallback: false
 raspberry_pi_wired_interface: eth0
 
+# Raspberry Pi OS (Debian 13) swaps into compressed RAM (zram), at most 2 GB by default. When it is
+# full the kernel evicts running code instead and the host crawls. A size in MB here replaces it: 4096 suits
+# a 4 GB board (it takes about a third of that as RAM when full); stay below twice the RAM. Applies at the next boot.
+raspberry_pi_zram_mb: 0
+
 # Raspberry Pi OS keeps the systemd journal in RAM (Storage=volatile, to spare the SD card), so
 # `journalctl -b -1` is empty after a crash; the previous boot is only in /var/log/syslog. true keeps
 # the journal on disk, capped at raspberry_pi_journal_max_use.

@@ -4,6 +4,26 @@
 # VPN and every agent gone) while systemd keeps feeding the hardware watchdog, so no reboot comes.
 # It prefers the processes that grow (Claude, Chromium) and avoids the databases, Docker and the
 # ways in.
+- name: Install memory-short (one definition of "memory is short", for the guard and heavy jobs)
+  ansible.builtin.copy:
+    src: memory-short
+    dest: /usr/local/sbin/memory-short
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the limits of memory-short
+  ansible.builtin.copy:
+    dest: /etc/memory-short.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by agent-homelab (Ansible)
+      AVAIL_PCT={{ memory_short_avail_pct }}
+      SWAP_PCT={{ memory_short_swap_pct }}
+      STALL_PCT={{ memory_short_stall_pct }}
+
 - name: Install earlyoom
   ansible.builtin.apt:
     name: earlyoom
