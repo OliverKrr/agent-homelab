@@ -37,6 +37,9 @@
     - role: monitoring
       tags: [monitoring]
       when: enable_monitoring | default(true) | bool
+    - role: cve_watch
+      tags: [cve_watch]
+      when: enable_cve_watch | default(false) | bool
     - role: healthchecks
       tags: [healthchecks]
       when: enable_healthchecks | default(false) | bool

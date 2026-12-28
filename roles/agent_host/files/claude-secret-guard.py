@@ -41,6 +41,7 @@ PATHS = [
     (r"msmtprc|rclone\.conf", "a rendered mail or cloud-storage credential"),
     (r"\.credentials\.json", "a Claude login"),
     (r"proc/[^/]+/environ", "a process environment"),
+    (r"cve-watch/claude-token", "the CVE watch's Claude token"),
 ]
 VAULT_FILE = r"secrets\.yml"
 

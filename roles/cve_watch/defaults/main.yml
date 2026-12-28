@@ -1,0 +1,55 @@
+---
+# Three layers that find and fix known vulnerabilities in what this host runs, reporting through
+# host-notify (notify role). Each layer works without the ones after it.
+#
+#   scan      every 6 h: Trivy over every running container image; mails new HIGH/CRITICAL findings
+#             that have a fix, once each, and a weekly digest
+#   briefing  daily: a headless Claude run without local tools reads vendor advisories against the
+#             inventory, for what a scanner cannot match; mails only what may affect this host
+#   autofix   after each scan: updates one Compose service at a time, only through its gates (image
+#             age, Trivy, a Claude review, healthcheck with rollback); rebuilds source-built services
+#
+# Trivy is pinned by version and checksum (trivy_<version>_checksums.txt on its GitHub release). Take
+# a release that is at least a few days old, and change all three values together.
+cve_watch_trivy_version: "0.76.2"
+cve_watch_trivy_sha256:
+  amd64: "7edaf64c8a2a0ae02137f776c6e56adf285fc36ec76b045274afdc462f20f092"
+  arm64: "0c576cd78352a2084435d393ea31565a3637cc129dd052c422f1e72fd678ee76"
+
+# Trivy's vulnerability database is rebuilt every 6 hours. The first scan downloads it (and, for Java
+# images, a ~1 GB one) into /var/cache/trivy.
+cve_watch_scan_hours: "5,11,17,23"
+cve_watch_digest_at: "705"          # weekday (1 = Monday) and hour of the scan that mails the digest
+
+# Binaries outside containers to scan too: Trivy reads the module list a Go or Rust binary embeds.
+#   - { name: mytool, path: /usr/local/bin/mytool, hint: "bump mytool_version and deploy" }
+cve_watch_binaries: []
+
+# The Compose project's directory (where its docker-compose.yml lives). Empty: scan only, since the
+# watch then cannot tell a pulled service from one built from source.
+cve_watch_stack_dir: ""
+
+# --- briefing and review: headless Claude -----------------------------------
+# Both need cve_watch_claude_token (secrets.yml), a long-lived token from `claude setup-token`, and the
+# agent_host role (Node.js). They count against that account's usage.
+cve_watch_briefing: false
+cve_watch_briefing_hour: 7
+cve_watch_model: opus
+# What a reader of advisories must know and no scan shows: what is reachable from where, which features
+# are on. It is sent to the model, so keep names and addresses out. Empty: the list of published ports.
+cve_watch_exposure: ""
+
+# --- autofix ----------------------------------------------------------------
+# Needs the token too (without a review nothing is applied), and Compose v2 (`docker compose`).
+# Handles tags from Docker Hub; services on other registries or pinned by digest are only reported.
+cve_watch_autofix: false
+# How long an image must have been on Docker Hub. Hijacked releases are usually pulled within a day.
+cve_watch_autofix_min_age_hours: 24
+# Services it never touches, e.g. a database whose minor upgrades you want to do yourself.
+cve_watch_autofix_skip: []
+# Unit pattern that pauses autofix while active, for a host that deploys to itself, e.g. "deploy-*".
+cve_watch_autofix_pause_units: ""
+cve_watch_rebuild_hour: 2           # nightly check for source-built services
+
+# The unprivileged user the Claude runs use: no sudo, no docker, nothing in its home but the CLI.
+cve_watch_user: cvewatch

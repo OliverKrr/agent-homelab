@@ -26,9 +26,13 @@ update-claude:
 edit-secrets:
     ansible-vault edit secrets.yml {{vault}}
 
-# Tests for the secret guard hook
+# Tests for the secret guard hook and the cve-watch scripts (those only on Linux: test-linux)
 test:
     uv run python -m unittest discover -s tests -v
+
+# The same tests in a Debian container, for a control machine that is not Linux
+test-linux:
+    docker run --rm -v "$PWD:/repo:ro" -w /repo -e PYTHONDONTWRITEBYTECODE=1 debian:13 sh -c 'apt-get -qq update && apt-get -qq install -y jq python3-yaml >/dev/null && python3 -m unittest discover -s tests'
 
 # yamllint and ansible-lint, as in CI
 lint:

@@ -26,12 +26,46 @@ fix service, tag and digest before it runs, so a poisoned advisory page cannot w
 allow. Pull that one image by hand rather than running a stack-wide `pull` and recreate, which skips
 the cooldown for every image at once.
 
+In the blueprint: `cve-autofix` in the `cve_watch` role (off by default).
+
+## A scanner misses vulnerabilities in a vendor's own packages
+
+Trivy matches packages against the distribution's security tracker. The official nginx image installs
+nginx from nginx.org's repository, which no tracker covers, so a remotely exploitable nginx bug can
+leave the scan of that image empty. The same goes for any server whose image carries the vendor's own
+build. Record the real versions (`nginx -v`, `mariadb --version`) next to the scan and compare them
+with the vendors' advisory pages; that comparison is a job a model does well, as long as it only
+reads and a script decides what to do with the answer.
+
+In the blueprint: the inventory of `cve-scan` and the daily `cve-briefing` (`cve_watch` role).
+
+## A model that reads the open web gets web tools and nothing else
+
+An advisory page is untrusted input, and a prompt injection acts with whatever the run may do. Give a
+headless `claude -p` that reads the web `--tools "WebFetch,WebSearch"` and `--safe-mode`, an empty
+working directory and a user that owns nothing; put what it needs into the prompt, and keep secrets out
+of it, since a URL it fetches can carry the prompt away. Let its answer be data: a script parses one
+json block, checks service names against the real list, and treats a missing or odd answer as "no".
+
+In the blueprint: `claude_run` in the `cve_watch` role.
+
+## Trivy unpacks images into `/tmp`, which is RAM on Debian 13
+
+Debian 13 mounts `/tmp` as a tmpfs of half the memory. Trivy unpacks image layers and a Java database
+of about 1 GB there, so on a small host every scan dies with "no space left on device" while the disk
+is nearly empty. Point `TMPDIR` at a directory on disk.
+
+In the blueprint: `cve-lib.sh` in the `cve_watch` role.
+
 ## Build-time base images escape the cooldown
 
 `docker compose up --build` without `--pull` reuses the base image already cached on the host, so a
 source-built service never sees a patched `python:*-slim` or `node:*-slim` until someone pulls it;
 and a plain `pip install .` in a Dockerfile, or Go modules, have no age gate at all. Pull and
 age-check base images before a rebuild, and list the paths no cooldown covers so they get looked at.
+
+In the blueprint: `cve-autofix --rebuild` (`cve_watch` role) does this nightly for services built from
+source; dependency versions still come from their lockfiles.
 
 ## A lockfile bump fixes nothing until the deploy installs from the lockfile
 

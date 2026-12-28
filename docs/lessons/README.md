@@ -73,6 +73,9 @@ role.
 
 - [Use one 3-day cooldown on every automatic update path](supply-chain.md#use-one-3-day-cooldown-on-every-automatic-update-path)
 - [A verified security fix may skip the cooldown after 24 hours](supply-chain.md#a-verified-security-fix-may-skip-the-cooldown-after-24-hours)
+- [A scanner misses vulnerabilities in a vendor's own packages](supply-chain.md#a-scanner-misses-vulnerabilities-in-a-vendors-own-packages)
+- [A model that reads the open web gets web tools and nothing else](supply-chain.md#a-model-that-reads-the-open-web-gets-web-tools-and-nothing-else)
+- [Trivy unpacks images into `/tmp`, which is RAM on Debian 13](supply-chain.md#trivy-unpacks-images-into-tmp-which-is-ram-on-debian-13)
 - [Build-time base images escape the cooldown](supply-chain.md#build-time-base-images-escape-the-cooldown)
 - [A lockfile bump fixes nothing until the deploy installs from the lockfile](supply-chain.md#a-lockfile-bump-fixes-nothing-until-the-deploy-installs-from-the-lockfile)
 - [Clear a Dependabot backlog with one lockfile refresh](supply-chain.md#clear-a-dependabot-backlog-with-one-lockfile-refresh)

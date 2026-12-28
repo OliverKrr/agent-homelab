@@ -68,5 +68,12 @@ a host without a user D-Bus session.
 - `sudo crontab -l | grep -c '^#Ansible: \(claude memory reset\|claude browser idle\|restart unhealthy\)'`
   → 4 (3 with `monitoring_restart_unhealthy: false`).
 
+## cve_watch
+- `sudo cve-scan --no-mail` ends with `ok: <n> open, <n> new`. The first run downloads the
+  vulnerability database and scans every image, so give it several minutes on a Raspberry Pi.
+- `sudo crontab -l | grep -c '^#Ansible: cve-watch'` → 1, plus 1 with the briefing, plus 1 with autofix.
+- With the briefing: `sudo cve-briefing --no-mail` ends with `ok`.
+- With autofix: `sudo cve-autofix --dry-run --no-mail` ends with `ok` and says per service what it would do.
+
 ## healthchecks
 - `sudo healthchecks-ctl status` → `key ok (read-write)`; without a key it says how to add one.

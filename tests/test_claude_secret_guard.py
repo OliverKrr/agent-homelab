@@ -35,6 +35,7 @@ BLOCKED_COMMANDS = [
     "docker exec web env",
     "docker compose exec web printenv",
     "ansible all -i inventory.ini -m ping --vault-password-file=.vaultpw; cat .vaultpw",
+    "sudo cat /etc/cve-watch/claude-token",
 ]
 
 ALLOWED_COMMANDS = [

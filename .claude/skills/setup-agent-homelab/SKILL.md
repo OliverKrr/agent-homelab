@@ -33,6 +33,7 @@ checks.
    | no containers | `base_docker: false`, `enable_monitoring` keeps only the memory reset |
    | reach it from outside home | `enable_tailscale`, a `tailscale-policy.hujson` from the example with their login in `tests`; `enable_firewall` only after Tailscale works (step 6) |
    | a Raspberry Pi on cable that also has Wi-Fi set up | `raspberry_pi_wifi_fallback: true` |
+   | known vulnerabilities in the containers found, or fixed | `enable_cve_watch` alone scans and mails; `cve_watch_stack_dir` plus the token adds `cve_watch_briefing`, then `cve_watch_autofix` once a dry run looks right |
    | publish a site from it | `enable_cloudflare_tunnel`, `firewall_https_sources` at `[lan]` at most |
 
 3. **Write the local files.** `cp inventory.example.ini inventory.ini` and
@@ -96,6 +97,8 @@ checks.
   Trust credentials, an OAuth client with the `policy_file` scope. Empty: the policy is pasted by hand.
 - `cloudflare_tunnel_token`: optional at first; the tunnel's token from the dashboard, the long
   string in its install command. Empty: cloudflared is installed and waits (step 7).
+- `cve_watch_claude_token`: only with the CVE briefing or autofix; they run `claude setup-token` on
+  their own machine and paste the token it prints. The runs count against that account's usage.
 - `healthchecks_api_key`: a read-write API key of their healthchecks.io project (Settings, API
   Access).
 

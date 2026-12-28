@@ -1,0 +1,55 @@
+---
+# A Claude Code of its own for the headless runs: they read untrusted web pages, so they get a user that
+# owns nothing else, and a token of their own rather than an agent's login.
+
+- name: Create the unprivileged user of the Claude runs (no sudo, no docker)
+  ansible.builtin.user:
+    name: "{{ cve_watch_user }}"
+    home: "/home/{{ cve_watch_user }}"
+    shell: /usr/sbin/nologin
+    create_home: true
+    groups: []
+    append: false
+
+- name: Keep its home private
+  ansible.builtin.file:
+    path: "/home/{{ cve_watch_user }}"
+    state: directory
+    owner: "{{ cve_watch_user }}"
+    group: "{{ cve_watch_user }}"
+    mode: "0700"
+
+- name: Point its npm at a per-user prefix
+  ansible.builtin.copy:
+    content: "prefix=/home/{{ cve_watch_user }}/.npm-global\n"
+    dest: "/home/{{ cve_watch_user }}/.npmrc"
+    owner: "{{ cve_watch_user }}"
+    group: "{{ cve_watch_user }}"
+    mode: "0644"
+
+# The briefing updates it before each run.
+- name: Install Claude Code for it (Node.js comes from the agent_host role)
+  ansible.builtin.command:
+    cmd: npm install -g @anthropic-ai/claude-code@{{ claude_code_channel | default('stable') }}
+    creates: "/home/{{ cve_watch_user }}/.npm-global/bin/claude"
+    chdir: "/home/{{ cve_watch_user }}"
+  become: true
+  become_user: "{{ cve_watch_user }}"
+
+- name: Write the token
+  ansible.builtin.copy:
+    content: "{{ cve_watch_claude_token }}\n"
+    dest: /etc/cve-watch/claude-token
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  diff: false
+
+- name: Look for Compose v2
+  ansible.builtin.command:
+    cmd: docker compose version
+  register: cve_watch_compose
+  changed_when: false
+  failed_when: cve_watch_compose.rc != 0 and not ansible_check_mode
+  when: cve_watch_autofix | bool

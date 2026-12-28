@@ -1,0 +1,4 @@
+---
+cve_watch_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}[ansible_facts.architecture] | default('unsupported') }}"
+cve_watch_trivy_deb: >-
+  trivy_{{ cve_watch_trivy_version }}_Linux-{{ {'amd64': '64bit', 'arm64': 'ARM64'}[cve_watch_arch] | default('') }}.deb

@@ -15,6 +15,7 @@ enable_firewall: false       # mind firewall_ssh_from before turning it on
 enable_tailscale: false
 enable_cloudflare_tunnel: false   # publish a site without a port forward
 enable_monitoring: true
+enable_cve_watch: false      # vulnerability scan of the containers, optional Claude briefing and fixes
 enable_healthchecks: false
 
 # --- base -------------------------------------------------------------------
@@ -94,3 +95,12 @@ tailscale_tags: ["tag:server"]     # must exist in your tailnet policy's tagOwne
 
 # --- monitoring -------------------------------------------------------------
 # monitoring_compose_project: my-stack       # restart only this Compose project's containers
+
+# --- cve_watch --------------------------------------------------------------
+# On its own the role only scans and mails. Turn the next layers on one at a time.
+# cve_watch_stack_dir: /opt/my-stack         # where your docker-compose.yml lives
+# cve_watch_briefing: true                   # daily advisory check by Claude; needs cve_watch_claude_token
+# cve_watch_exposure: |                      # what is reachable from where; goes to the model, so no names
+#   The reverse proxy "web" terminates TLS on 443, HTTP/2 on, behind Cloudflare. Nothing else has a port.
+# cve_watch_autofix: true                    # apply verified fixes by itself; needs the token and the stack
+# cve_watch_autofix_skip: [db]               # services you update yourself

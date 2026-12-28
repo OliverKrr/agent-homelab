@@ -1,0 +1,123 @@
+---
+# cve_watch: a Trivy scan every 6 hours, a daily advisory briefing by a confined Claude run, and gated
+# automatic fixes for one Compose stack. What each layer does: defaults/main.yml and the head of each
+# script in files/.
+
+- name: Check the settings fit together
+  ansible.builtin.assert:
+    that:
+      - cve_watch_trivy_sha256[cve_watch_arch] is defined
+      - not (cve_watch_briefing | bool or cve_watch_autofix | bool) or cve_watch_claude_token | default('') | length > 0
+      - not cve_watch_autofix | bool or cve_watch_stack_dir | length > 0
+    fail_msg: >-
+      cve_watch runs on amd64 and arm64; the briefing and autofix need cve_watch_claude_token
+      (secrets.yml), and autofix needs cve_watch_stack_dir.
+    quiet: true
+
+- name: Install what the scripts use
+  ansible.builtin.apt:
+    name: [jq, curl, python3-yaml]
+    state: present
+
+- name: "Download Trivy {{ cve_watch_trivy_version }}"
+  ansible.builtin.get_url:
+    url: "https://github.com/aquasecurity/trivy/releases/download/v{{ cve_watch_trivy_version }}/{{ cve_watch_trivy_deb }}"
+    dest: "/var/cache/{{ cve_watch_trivy_deb }}"
+    checksum: "sha256:{{ cve_watch_trivy_sha256[cve_watch_arch] }}"
+    mode: "0644"
+
+- name: "Install Trivy {{ cve_watch_trivy_version }}"
+  ansible.builtin.apt:
+    deb: "/var/cache/{{ cve_watch_trivy_deb }}"
+  when: not ansible_check_mode
+
+# State holds the inventory of versions and open holes, the config directory the token: root only.
+- name: Create the directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /usr/local/lib/cve-watch, mode: "0755" }
+    - { path: /etc/cve-watch, mode: "0700" }
+    - { path: /var/lib/cve-watch, mode: "0700" }
+    - { path: /var/cache/trivy, mode: "0700" }
+
+- name: Write the settings
+  ansible.builtin.template:
+    src: cve-watch.conf.j2
+    dest: /etc/cve-watch/cve-watch.conf
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Write the exposure notes for the briefing
+  ansible.builtin.copy:
+    content: "{{ cve_watch_exposure }}"
+    dest: /etc/cve-watch/exposure.md
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Write the list of extra binaries
+  ansible.builtin.template:
+    src: binaries.tsv.j2
+    dest: /etc/cve-watch/binaries.tsv
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Install the library, the service lister and the prompts
+  ansible.builtin.copy:
+    src: "{{ item.name }}"
+    dest: "/usr/local/lib/cve-watch/{{ item.name }}"
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { name: cve-lib.sh, mode: "0644" }
+    - { name: compose-services.py, mode: "0644" }
+    - { name: briefing.md, mode: "0644" }
+    - { name: autofix-review.md, mode: "0644" }
+
+- name: Install the scripts
+  ansible.builtin.copy:
+    src: "{{ item }}.sh"
+    dest: "/usr/local/sbin/{{ item }}"
+    owner: root
+    group: root
+    mode: "0755"
+  loop: [cve-scan, cve-briefing, cve-autofix]
+
+- name: Claude Code for the briefing and the review
+  ansible.builtin.import_tasks: claude.yml
+  when: cve_watch_briefing | bool or cve_watch_autofix | bool
+
+- name: Scan every 6 hours
+  ansible.builtin.cron:
+    name: "cve-watch scan"
+    minute: "17"
+    hour: "{{ cve_watch_scan_hours }}"
+    user: root
+    job: "/usr/local/sbin/cve-scan >/dev/null 2>&1"
+
+- name: Brief daily
+  ansible.builtin.cron:
+    name: "cve-watch briefing"
+    minute: "41"
+    hour: "{{ cve_watch_briefing_hour }}"
+    user: root
+    job: "/usr/local/sbin/cve-briefing >/dev/null 2>&1"
+    state: "{{ 'present' if cve_watch_briefing | bool else 'absent' }}"
+
+# Pull mode needs no cron: cve-scan and cve-briefing start it.
+- name: Check nightly for services to rebuild
+  ansible.builtin.cron:
+    name: "cve-watch rebuild"
+    minute: "40"
+    hour: "{{ cve_watch_rebuild_hour }}"
+    user: root
+    job: "/usr/local/sbin/cve-autofix --rebuild >/dev/null 2>&1"
+    state: "{{ 'present' if cve_watch_autofix | bool else 'absent' }}"

@@ -1,0 +1,3 @@
+{% for b in cve_watch_binaries %}
+{{ [b.name, b.path, b.hint | default('update it where it is installed')] | join('\t') }}
+{% endfor %}

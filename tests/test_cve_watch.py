@@ -1,0 +1,440 @@
+"""Tests for the cve_watch role's scripts against a fake docker, trivy, curl, claude and host-notify.
+
+They need Linux (GNU date and awk, flock) with bash, jq and PyYAML; elsewhere they are skipped. On a Mac:
+    docker run --rm -v "$PWD:/repo" -w /repo debian:13 sh -c \
+        'apt-get -qq update && apt-get -qq install -y jq python3-yaml >/dev/null && python3 -m unittest tests.test_cve_watch'
+"""
+
+import datetime
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+
+FILES = Path(__file__).resolve().parent.parent / "roles/cve_watch/files"
+
+# One program plays every external command, by the name it is called with. World: $0/../world.json.
+FAKE = r"""#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+
+me, args = Path(sys.argv[0]).name, sys.argv[1:]
+world_file = Path(sys.argv[0]).absolute().parent.parent / "world.json"
+world = json.loads(world_file.read_text())
+
+
+def save():
+    world_file.write_text(json.dumps(world))
+
+
+def log(kind, value):
+    world.setdefault(kind, []).append(value)
+    save()
+
+
+def option(name, default=""):
+    return args[args.index(name) + 1] if name in args else default
+
+
+def image(ref):
+    return ref if ref in world["images"] else world["tags"].get(ref)
+
+
+def docker():
+    images, containers = world["images"], world["containers"]
+    if args[0] == "ps":
+        found = list(containers.items())
+        for a in args:
+            if a.startswith("label=com.docker.compose.service="):
+                found = [(n, c) for n, c in found if c["service"] == a.rsplit("=", 1)[1]]
+        if "-q" in args:
+            print("\n".join(n for n, c in found if c["service"]))
+        elif option("--format") == "{{.Names}}":
+            print("\n".join(n for n, _ in found))
+    elif args[0] == "inspect":
+        fmt, c = option("-f"), containers[args[-1]]
+        if "compose.service" in fmt:
+            print(c["service"])
+        elif "config_files" in fmt:
+            print(world["compose_file"])
+        elif "compose.project" in fmt:
+            print("stack")
+        elif fmt == "{{.Config.Image}}":
+            print(c["ref"])
+        elif fmt == "{{.Image}}":
+            print(c["image"])
+        elif "RestartCount" in fmt:
+            print("running 0")
+        elif "State.Status" in fmt:
+            print("running", images[c["image"]].get("health", "healthy"))
+    elif args[:2] == ["image", "inspect"]:
+        i = image(args[-1])
+        if not i:
+            sys.exit(1)
+        fmt = option("-f")
+        print(i if "Id" in fmt else images[i]["digest"] if "RepoDigests" in fmt else "2026-01-01T00:00:00Z")
+    elif args[0] == "pull":
+        if args[-1] not in world["registry"]:
+            sys.exit(1)
+        world["tags"][args[-1]] = world["registry"][args[-1]]
+        log("pulled", args[-1])
+    elif args[0] == "tag":
+        world["tags"][args[2]] = image(args[1])
+        save()
+    elif args[0] == "run":
+        print(images[args[args.index("sh") + 1]].get("version", ""))
+    elif args[0] == "exec":
+        print(images[containers[args[1]]["image"]].get("version", ""))
+    elif args[:2] == ["compose", "up"]:
+        for c in containers.values():
+            if c["service"] == args[-1]:
+                c["image"] = world["tags"][c["ref"]]
+        log("ups", args[-1])
+    elif args[:2] == ["compose", "build"]:
+        world["tags"].update(world["builds"])
+        log("built", args[-1])
+    elif args[:2] == ["compose", "config"]:
+        sys.exit("the rendered config holds the stack's secrets: never ask for it")
+
+
+def curl():
+    ref = args[-1]
+    if "hub.docker.com" not in ref or ref not in world["hub"]:
+        sys.exit(22)
+    print(json.dumps(world["hub"][ref]))
+
+
+def trivy():
+    found = world["images"].get(args[-1], world).get("cves", [])
+    print(json.dumps({"Results": [{"Vulnerabilities": [
+        {"Severity": s, "VulnerabilityID": i, "PkgName": p, "InstalledVersion": "1", "FixedVersion": "2",
+         "Title": "a title"} for s, i, p in found]}]}))
+
+
+def claude():
+    if args == ["--version"]:
+        return print("2.0.0 (Claude Code)")
+    world.setdefault("claude_args", args)
+    world["prompt"] = sys.stdin.read()
+    save()
+    print(json.dumps({"type": "result", "result": world["answer"]}))
+    sys.exit(world.get("claude_exit", 0))
+
+
+def host_notify():
+    if args[0] == "send":
+        log("mails", {"level": option("--level"), "key": option("--key"), "title": option("--title"),
+                      "text": sys.stdin.read()})
+
+
+def runuser():
+    os.execvp(args[3], args[3:])  # runuser -u USER -- COMMAND...
+
+
+def getent():
+    print("x:x:1:1::/tmp:/bin/sh")
+
+
+def systemd_run():
+    log("started", args[-1].rsplit("/", 1)[1])
+
+
+globals().get(me.replace("-", "_"), lambda: None)()
+"""
+NAMES = ["docker", "curl", "trivy", "claude", "host-notify", "runuser", "getent", "systemd-run", "systemctl",
+         "chown", "npm", "sleep"]  # fmt: skip
+HUB = "https://hub.docker.com/v2/namespaces/library/repositories/{}/tags/{}"
+APPLY = (
+    'Fine.\n```json\n{"decision": "apply", "fix_confirmed": true, "fixed_ids": ["CVE-1", "CVE-9"], "reason": "ok"}\n```'
+)
+HOLD = APPLY.replace('"apply"', '"hold"')
+
+
+def pushed(hours: int) -> str:
+    return (datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=hours)).isoformat()
+
+
+@unittest.skipUnless(sys.platform == "linux" and shutil.which("jq"), "needs Linux with jq")
+class CveWatch(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        for d in ("bin", "conf", "state", "cache", "stack"):
+            (self.dir / d).mkdir()
+        for name in NAMES:
+            (self.dir / "bin" / name).write_text(FAKE)
+            (self.dir / "bin" / name).chmod(0o755)
+        self.compose = self.dir / "stack/docker-compose.yml"
+        self.compose.write_text(
+            "services:\n"
+            "  web: {image: 'nginx:stable', environment: {KEY: '${SECRET}'}, ports: !override ['80:80']}\n"
+            "  app: {build: {context: ./app}}\n"
+            "  other: {image: ghcr.io/you/other:1}\n"
+        )
+        (self.dir / "stack/app").mkdir()
+        (self.dir / "stack/app/Dockerfile").write_text(
+            "FROM --platform=linux/arm64 python:3-slim AS build\nRUN true\nFROM build AS mid\nFROM scratch\nFROM python:3-slim\n"
+        )
+        (self.dir / "conf/claude-token").write_text("token\n")
+        self.configure()
+        self.world: dict[str, Any] = {
+            "compose_file": str(self.compose),
+            "images": {
+                "sha256:web1": {
+                    "digest": "nginx@sha256:d1",
+                    "version": "nginx/1.0",
+                    "cves": [["HIGH", "CVE-1", "ssl"]],
+                },
+                "sha256:web2": {"digest": "nginx@sha256:d2", "version": "nginx/1.1"},
+                "sha256:app1": {"digest": "", "cves": [["HIGH", "CVE-2", "libc"]]},
+                "sha256:app2": {"digest": ""},
+                "sha256:py": {"digest": "python@sha256:dp"},
+                "sha256:other": {"digest": "", "cves": [["HIGH", "CVE-3", "zlib"]]},
+            },
+            "tags": {"nginx:stable": "sha256:web1", "stack-app": "sha256:app1"},
+            "registry": {"nginx:stable": "sha256:web2", "python:3-slim": "sha256:py"},
+            "builds": {"stack-app": "sha256:app2"},
+            "hub": {
+                HUB.format("nginx", "stable"): {"digest": "sha256:d2", "tag_last_pushed": pushed(30)},
+                HUB.format("python", "3-slim"): {"digest": "sha256:dp", "tag_last_pushed": pushed(30)},
+            },
+            "containers": {
+                "stack-web-1": {"service": "web", "ref": "nginx:stable", "image": "sha256:web1"},
+                "stack-app-1": {"service": "app", "ref": "stack-app", "image": "sha256:app1"},
+                "stack-other-1": {"service": "other", "ref": "ghcr.io/you/other:1", "image": "sha256:other"},
+            },
+            "answer": APPLY,
+        }
+
+    def configure(self, **changes: str):
+        conf = {
+            "STACK_DIR": str(self.dir / "stack"), "DIGEST_AT": "never", "BRIEFING": "on", "CLAUDE_USER": "cvewatch",
+            "CLAUDE_BIN": str(self.dir / "bin/claude"), "CLAUDE_CHANNEL": "stable", "CLAUDE_MODEL": "opus",
+            "AUTOFIX": "on", "AUTOFIX_MIN_AGE_H": "24", "AUTOFIX_SKIP": "", "PAUSE_UNITS": "", **changes,
+        }  # fmt: skip
+        (self.dir / "conf/cve-watch.conf").write_text("".join(f"{k}='{v}'\n" for k, v in conf.items()))
+
+    def run_script(self, name: str, *args: str) -> str:
+        (self.dir / "world.json").write_text(json.dumps(self.world))
+        env = {
+            "HOME": "/", "LANG": "C.UTF-8",
+            "CVE_WATCH_PATH": f"{self.dir}/bin:{os.environ['PATH']}",
+            "CVE_WATCH_LIB": str(FILES / "cve-lib.sh"), "CVE_WATCH_CONF_DIR": str(self.dir / "conf"),
+            "CVE_WATCH_STATE": str(self.dir / "state"), "CVE_WATCH_CACHE": str(self.dir / "cache"),
+            "CVE_WATCH_HEALTH_TRIES": "2", "PATH": "/usr/bin:/bin",
+        }  # fmt: skip
+        done = subprocess.run(
+            ["bash", str(FILES / f"{name}.sh"), *args], check=False, env=env, capture_output=True, text=True
+        )
+        self.world = json.loads((self.dir / "world.json").read_text())
+        self.assertNotIn("secrets", done.stdout + done.stderr)
+        return done.stdout + done.stderr
+
+    def scan(self):
+        self.run_script("cve-scan")
+        self.world["mails"] = []
+
+    def running(self, service: str) -> str:
+        return next(c["image"] for c in self.world["containers"].values() if c["service"] == service)
+
+    def assert_kept(self, out: str):
+        """The old image runs, and is back under the tag, so nothing else picks up the new one."""
+        self.assertEqual(self.running("web"), "sha256:web1", out)
+        self.assertEqual(self.world["tags"]["nginx:stable"], "sha256:web1", out)
+
+    # ---------------------------------------------------------------- the service list
+    def test_services_come_from_the_files_as_written(self):
+        out = subprocess.run(
+            ["/usr/bin/python3", FILES / "compose-services.py", self.compose],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(
+            out.stdout.splitlines(),
+            ["web\tpulled\t-", f"app\tbuilt\t{self.dir}/stack/app/Dockerfile", "other\tpulled\t-"],
+        )
+
+    # ---------------------------------------------------------------- scan
+    def test_scan_mails_a_finding_once_and_starts_the_fix(self):
+        out = self.run_script("cve-scan")
+        self.assertIn("ok: 3 open, 3 new", out)
+        mail = self.world["mails"][0]
+        self.assertEqual(mail["level"], "green")
+        self.assertIn("automatic: cve-autofix", mail["text"].split("CVE-1")[1].split("CVE-2")[0])
+        self.assertIn("pull the image again", mail["text"].split("CVE-3")[1])
+        self.assertEqual(self.world["started"], ["cve-autofix"])
+        self.assertIn("ok: 3 open, 0 new", self.run_script("cve-scan"))
+        self.assertEqual(len(self.world["mails"]), 1)
+
+    def test_scan_without_mail_leaves_findings_new(self):
+        self.run_script("cve-scan", "--no-mail")
+        self.assertNotIn("mails", self.world)
+        self.assertNotIn("started", self.world)
+        self.assertIn("3 new", self.run_script("cve-scan"))
+
+    def test_critical_finding_starts_the_briefing(self):
+        self.world["images"]["sha256:web1"]["cves"] = [["CRITICAL", "CVE-1", "ssl"]]
+        self.run_script("cve-scan")
+        self.assertEqual(self.world["mails"][0]["level"], "orange")
+        self.assertEqual(self.world["started"], ["cve-briefing", "cve-autofix"])
+
+    def test_scan_only_without_a_stack(self):
+        self.configure(STACK_DIR="", AUTOFIX="off", BRIEFING="off")
+        self.assertIn("ok: 3 open", self.run_script("cve-scan"))
+        self.assertNotIn("started", self.world)
+
+    def test_scan_covers_extra_binaries(self):
+        tool = self.dir / "tool"
+        tool.write_text("")
+        (self.dir / "conf/binaries.tsv").write_text(f"tool\t{tool}\tbump tool_version\n")
+        self.world["cves"] = [["HIGH", "CVE-7", "golang.org/x/net"]]
+        self.run_script("cve-scan")
+        self.assertIn("fix: bump tool_version", self.world["mails"][0]["text"])
+
+    # ---------------------------------------------------------------- briefing
+    def brief(self, *items: dict, extra: str = "") -> str:
+        self.world["answer"] = extra + "```json\n" + json.dumps({"items": list(items), "sources": ["x"]}) + "\n```"
+        return self.run_script("cve-briefing")
+
+    def test_briefing_mails_new_items_once_and_checks_the_service(self):
+        self.scan()
+        item = {"id": "CVE-9", "component": "nginx", "severity": "high", "affected": True, "service": "web"}
+        made_up = {"id": "CVE-8", "component": "x", "severity": "medium", "affected": "unknown", "service": "app; rm"}
+        fine = {"id": "CVE-6", "component": "y", "severity": "high", "affected": False}
+        out = self.brief(item, made_up, fine)
+        self.assertIn("items: 3, new and actionable: 2", out)
+        rows = [r.split("\t") for r in (self.dir / "state/reported.tsv").read_text().splitlines()]
+        self.assertEqual([(r[1], r[3]) for r in rows], [("CVE-9", "web"), ("CVE-8", "-")])
+        self.assertIn("new and actionable: 0", self.brief(item))
+        self.assertEqual(len(self.world["mails"]), 1)
+
+    def test_claude_gets_only_the_web_tools(self):
+        self.scan()
+        self.brief()
+        args = self.world["claude_args"]
+        self.assertEqual(args[args.index("--tools") + 1], "WebFetch,WebSearch")
+        self.assertIn("--safe-mode", args)
+        self.assertNotIn("token", self.world["prompt"].split("## Today")[1])
+
+    def test_briefing_without_json_fails_loudly(self):
+        self.scan()
+        self.world["answer"] = "All good."
+        self.run_script("cve-briefing")
+        self.assertIn("no valid json block", self.world["mails"][0]["title"])
+
+    # ---------------------------------------------------------------- autofix
+    def test_fix_is_applied_when_every_gate_passes(self):
+        self.scan()
+        out = self.run_script("cve-autofix")
+        self.assertEqual(self.running("web"), "sha256:web2", out)
+        self.assertEqual(self.world["tags"]["cve-autofix-rollback:web"], "sha256:web1")
+        self.assertEqual(self.world["mails"][0]["level"], "green")
+        self.assertEqual(self.world["ups"], ["web"])
+        self.assertEqual(self.world["pulled"], ["nginx:stable"])  # nothing else is pulled
+
+    def test_young_image_waits_silently(self):
+        self.scan()
+        self.world["hub"][HUB.format("nginx", "stable")]["tag_last_pushed"] = pushed(3)
+        out = self.run_script("cve-autofix")
+        self.assertIn("minimum 24h", out)
+        self.assert_kept(out)
+        self.assertEqual(self.world["mails"], [])
+
+    def test_image_that_is_not_the_hubs_is_refused(self):
+        self.scan()
+        self.world["hub"][HUB.format("nginx", "stable")]["digest"] = "sha256:d"
+        out = self.run_script("cve-autofix")
+        self.assertIn("not Docker Hub's current", out)
+        self.assert_kept(out)
+
+    def test_new_critical_is_held_without_asking_claude(self):
+        self.scan()
+        self.world["images"]["sha256:web2"]["cves"] = [["CRITICAL", "CVE-5", "ssl"]]
+        out = self.run_script("cve-autofix")
+        self.assert_kept(out)
+        self.assertNotIn("prompt", self.world)
+        self.assertEqual(self.world["mails"][0]["level"], "orange")
+
+    def test_review_can_only_say_apply(self):
+        for answer in (
+            HOLD,
+            "Looks fine, apply it.",
+            APPLY.replace("true", "false"),
+            APPLY.replace('"apply"', '"APPLY!"'),
+        ):
+            with self.subTest(answer=answer):
+                self.setUp()
+                self.scan()
+                self.world["answer"] = answer
+                out = self.run_script("cve-autofix")
+                self.assert_kept(out)
+                self.assertEqual(self.world["mails"][0]["level"], "orange")
+                self.assertIn("decided in the last 24 h", self.run_script("cve-autofix"))
+
+    def test_failed_review_run_is_a_hold(self):
+        self.scan()
+        self.world["claude_exit"] = 1
+        self.assert_kept(self.run_script("cve-autofix"))
+
+    def test_unhealthy_image_is_rolled_back(self):
+        self.scan()
+        self.world["images"]["sha256:web2"]["health"] = "unhealthy"
+        out = self.run_script("cve-autofix")
+        self.assert_kept(out)
+        self.assertEqual(self.world["ups"], ["web", "web"])
+        self.assertIn("ROLLED BACK", self.world["mails"][0]["title"])
+
+    def test_dry_run_changes_nothing(self):
+        self.scan()
+        out = self.run_script("cve-autofix", "--dry-run")
+        self.assertIn("would swap now", out)
+        self.assert_kept(out)
+        self.assertNotIn("ups", self.world)
+
+    def test_skipped_and_foreign_services_are_left_alone(self):
+        self.configure(AUTOFIX_SKIP="web")
+        self.scan()
+        out = self.run_script("cve-autofix")
+        self.assertIn("other: not a Docker Hub tag", out)
+        self.assertNotIn("pulled", self.world)
+
+    def test_advisory_alone_is_applied_and_closed(self):
+        self.world["images"]["sha256:web1"]["cves"] = []
+        self.scan()
+        self.brief({"id": "CVE-9", "component": "nginx", "severity": "medium", "affected": True, "service": "web"})
+        self.world["answer"] = APPLY
+        out = self.run_script("cve-autofix")
+        self.assertEqual(self.running("web"), "sha256:web2", out)
+        self.assertIn("CVE-9\tnginx\t-\t", (self.dir / "state/reported.tsv").read_text())
+
+    def test_advisory_waits_for_another_version(self):
+        self.world["images"]["sha256:web1"]["cves"] = []
+        self.world["images"]["sha256:web2"]["version"] = "nginx/1.0"
+        self.scan()
+        self.brief({"id": "CVE-9", "component": "nginx", "severity": "medium", "affected": True, "service": "web"})
+        self.assert_kept(self.run_script("cve-autofix"))
+
+    def test_rebuild_checks_the_base_image_and_swaps(self):
+        self.scan()
+        out = self.run_script("cve-autofix", "--rebuild")
+        self.assertEqual(self.world["pulled"], ["python:3-slim"])  # once, and not the stage names
+        self.assertEqual(self.running("app"), "sha256:app2", out)
+        self.assertIn("app: not due", self.run_script("cve-autofix", "--rebuild"))
+
+    def test_rebuild_waits_for_a_young_base_image(self):
+        self.scan()
+        self.world["hub"][HUB.format("python", "3-slim")]["tag_last_pushed"] = pushed(3)
+        self.run_script("cve-autofix", "--rebuild")
+        self.assertNotIn("built", self.world)
+        self.assertEqual(self.running("app"), "sha256:app1")
+
+
+if __name__ == "__main__":
+    unittest.main()

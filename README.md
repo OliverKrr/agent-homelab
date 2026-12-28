@@ -6,8 +6,8 @@ Run [Claude Code](https://code.claude.com) agents unattended on a small server a
 the Claude app on your phone, with the monitoring, security and self-maintenance that an always-on
 host needs. An Ansible project for any Debian 12/13 host, arm64 or amd64, extracted from a setup that runs
 on a **Raspberry Pi 4 with an SSD**. Every role has run on a fresh Debian 13 (trixie) container and,
-with reboots, on a Debian 13 VM; CI lints the roles, tests the secret guard and scans the history
-for secrets.
+with reboots, on a Debian 13 VM; CI lints the roles, tests the secret guard and the CVE watch, and
+scans the history for secrets.
 
 What you get:
 
@@ -42,6 +42,12 @@ What you get:
 - **Self-healing.** Containers whose healthcheck says unhealthy are restarted (unless many fail at
   once, which means the host is starved); idle Claude servers and browsers are restarted or closed
   before they fill the memory. healthchecks.io is the dead-man switch for the host as a whole.
+- **A CVE watch that fixes what it can prove.** Trivy scans every running container four times a day
+  and mails new findings that have a fix, once each. Two optional layers build on it: a daily
+  headless Claude run with web access and nothing else reads the vendor advisories a scanner cannot
+  match, and an autofix updates one Compose service at a time, only when the image is Docker Hub's
+  own and at least 24 hours old, Trivy sees a fix and nothing worse, a second Claude run finds no
+  sign of a bad release, and the healthcheck passes. Otherwise the old image stays or comes back.
 - **Raspberry Pi specifics** in their own optional role: the memory cgroup controller Raspberry Pi
   OS ships disabled (without it every container `mem_limit` is silently ignored) and pressure stall
   information.
@@ -59,6 +65,7 @@ What you get:
 | `tailscale` | Tailscale with a tagged join, optional exit node and subnet routes, the tailnet policy pushed from `tailscale-policy.hujson` | off |
 | `cloudflare_tunnel` | cloudflared from Cloudflare's apt repo as a hardened service with the tunnel's token, the Origin CA root, restart on upgrade | off |
 | `monitoring` | `restart-unhealthy` with a storm guard, `claude-memory-reset` for idle servers and browsers | on |
+| `cve_watch` | a Trivy scan of the running containers every 6 hours; optional: a daily Claude advisory briefing, gated automatic updates and rebuilds of one Compose stack | off |
 | `healthchecks` | `healthchecks-ctl` and the API key the host heartbeat needs, optional timezone sync | off |
 | `firewall` | ufw default-deny, SSH and HTTPS allowlists, the DOCKER-USER guard, fail2ban | off |
 
@@ -127,6 +134,8 @@ The host now appears as a device in the Claude app.
 | Sign a browser in to a site | `ssh -L 5902:127.0.0.1:5902 <admin>@<host>`, then a VNC viewer on `localhost:5902` |
 | What holds the memory | `sudo claude-memory-reset status` |
 | List the healthchecks.io checks | `sudo healthchecks-ctl list` |
+| Scan for vulnerabilities now | `sudo cve-scan` (`--no-mail` only prints) |
+| What would the autofix do | `sudo cve-autofix --dry-run --no-mail` |
 | Is the tunnel up | `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:20241/ready` → `200` |
 | Run one role | `just deploy --tags agent_host` |
 
@@ -149,7 +158,8 @@ example trip included).
 
 ## Development
 
-`just test` runs the secret guard's tests, `just lint` runs yamllint and ansible-lint, as CI does.
+`just test` runs the tests of the secret guard and, on Linux, of the CVE watch (`just test-linux` runs
+them in a container elsewhere); `just lint` runs yamllint and ansible-lint, as CI does.
 
 ## License
 
