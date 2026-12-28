@@ -142,7 +142,10 @@ case "$*" in
 esac""",
         )
         self.stub("getent", f"echo x:x:1:1::{t}/home:/bin/sh")
-        self.stub("ss", f"cat {t}/ss 2>/dev/null")
+        # like the real one: refuses what is no port, and knows the traffic per port
+        self.stub("ss", f"""args=$*; port=${{args##*:}}; port=${{port% )}}
+[[ $port =~ ^[0-9]+$ ]] || {{ echo "Error: \\"$port\\" does not look like a port." >&2; exit 1; }}
+cat {t}/ss-$port 2>/dev/null; true""")
         self.stub("sleep", ":")
         self.short(True)
 
@@ -189,6 +192,15 @@ esac""",
         for unit, received in (("chromium-desk", 0), ("chromium-hidden", 7)):
             (self.tmp / "state" / f"browser-{unit}").write_text(f"{old} {received} 5000 {old}\n")
         self.assertEqual(self.run_script("browser-idle"), ["--user -M ann@ stop chromium-desk"])
+
+    def test_a_browser_with_traffic_stays(self):
+        old = int(time.time()) - 1900
+        for unit, port in (("chromium-desk", 19222), ("chromium-hidden", 19223)):
+            (self.tmp / f"ss-{port}").write_text("0 0 a b bytes_sent:9 bytes_received:40\n0 0 a c bytes_received:2\n")
+            (self.tmp / "state").mkdir(exist_ok=True)
+            (self.tmp / "state" / f"browser-{unit}").write_text(f"{old} 41 5000 {old}\n")
+        self.assertEqual(self.run_script("browser-idle"), [])
+        self.assertIn(" 42 5000 ", (self.tmp / "state" / "browser-chromium-desk").read_text())
 
     def test_status_changes_nothing(self):
         self.assertEqual(self.run_script("status"), [])

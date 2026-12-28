@@ -119,7 +119,7 @@ browser_idle() {
   local name cdp backend unit cg bytes cpu now last_t last_b last_c since mins
   mkdir -p "$STATE"
   now=$(date +%s)
-  while read -r name _ cdp backend; do
+  while read -r name _ cdp backend _; do
     [ -n "$name" ] || continue
     unit=chromium-$name
     if ! sc is-active -q "$unit" 2>/dev/null; then rm -f "$STATE/browser-$unit"; continue; fi
