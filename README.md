@@ -9,6 +9,8 @@ on a **Raspberry Pi 4 with an SSD**. Every role has run on a fresh Debian 13 (tr
 with reboots, on a Debian 13 VM; CI lints the roles, tests the secret guard, the CVE watch and
 host-watch, and scans the history for secrets.
 
+![Overview: you reach the agents from the Claude app, the server looks after itself, and every alert takes one path to your inbox](docs/overview.svg)
+
 What you get:
 
 - **Agents on your phone.** Each agent is an unprivileged Linux user running a Claude Code
