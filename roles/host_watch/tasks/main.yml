@@ -14,6 +14,7 @@
           'workshop_users': (claude_agents | default([]) | map(attribute='user') | list
                              + [spaces_user | default('spaces'), cve_watch_user | default('cvewatch'), ansible_user | default('root')]
                              + host_watch_extra_workshop_users) | difference(['root']) | unique | sort,
+          'notify_command': host_watch_notify_command,
           'admin_hint': notify_admin_hint | default('your admin agent')} | to_nice_json }}
     dest: /etc/host-watch.json
     owner: root

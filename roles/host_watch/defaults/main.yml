@@ -17,3 +17,6 @@ host_watch_trusted_networks: >-
 # The agents, the spaces user and your admin login may run programs from /tmp, since they build and test
 # there. Add other people who do; never a service's user.
 host_watch_extra_workshop_users: []
+
+# What sends the alerts. Another command must take host-notify's arguments (`send` and `ok`).
+host_watch_notify_command: /usr/local/sbin/host-notify

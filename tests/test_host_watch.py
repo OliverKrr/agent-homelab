@@ -101,6 +101,12 @@ class HostWatch(unittest.TestCase):
         self.hw.cmd_show()  # looking by hand does not count as a look
         self.assertEqual(set(self.check()), {"containers", "programs", "tempexec"})
 
+    def test_state_of_an_older_version_is_read(self):
+        self.hw.save("last.json", {"programs": [], "temp": [], "at": 0})
+        self.host["containers"]["new"] = "alpine; no extra rights"
+        self.assertEqual(self.check(), {})
+        self.assertIn("containers", self.check())
+
     def test_strange_login_stays_after_a_deploy(self):
         self.strangers = {"root from 203.0.113.5": "publickey, now"}
         self.check()

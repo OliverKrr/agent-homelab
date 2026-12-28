@@ -19,6 +19,7 @@ Config: /etc/host-watch.json (written by the host_watch role):
     trusted_networks  networks SSH logins are expected from (loopback always is)
     workshop_users    users who may run programs from /tmp, because they build and test there
     admin_hint        who the mails tell you to ask
+    notify_command    what sends the alerts; called with host-notify's arguments
 """
 
 import argparse
@@ -36,7 +37,6 @@ from pathlib import Path
 
 CONF = Path(os.environ.get("HOST_WATCH_CONF", "/etc/host-watch.json"))
 STATE = Path(os.environ.get("HOST_WATCH_STATE", "/var/lib/host-watch"))
-NOTIFY = "/usr/local/sbin/host-notify"
 DEPLOY_QUIET_S = 1800
 SUID_EVERY_S = 6 * 3600
 TEMP_DIRS = ("/tmp/", "/var/tmp/", "/dev/shm/", "/run/user/")
@@ -287,7 +287,7 @@ def survey(base, now, record=True):
     at = time.time()
     found = compare(base, now)
     # Builds, health checks and `docker run --rm` come and go: these count once two looks in a row saw them.
-    last = load("last.json", {"programs": [], "temp": [], "containers": {}, "at": at - 600})
+    last = {"programs": [], "temp": [], "containers": {}, "at": at - 600} | load("last.json", {})
     boxes = now["containers"]
     found["containers"] = {k: d for k, d in found["containers"].items() if last["containers"].get(k) == boxes[k]}
     programs, temp = processes()
@@ -305,11 +305,11 @@ def survey(base, now, record=True):
 
 def notify(key, lines, level="", title="", impact="", action=""):
     if not lines:
-        subprocess.run([NOTIFY, "ok", "--key", key, "--source", "host-watch"], check=False)
+        subprocess.run([config()["notify_command"], "ok", "--key", key, "--source", "host-watch"], check=False)
         return
     subprocess.run(
-        [NOTIFY, "send", "--level", level, "--key", key, "--title", title, "--impact", impact, "--action", action,
-         "--source", "host-watch"],
+        [config()["notify_command"], "send", "--level", level, "--key", key, "--title", title,
+         "--impact", impact, "--action", action, "--source", "host-watch"],
         input="\n".join(lines[:200]) + "\n", text=True, check=False)  # fmt: skip
 
 
