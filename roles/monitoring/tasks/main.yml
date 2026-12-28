@@ -3,12 +3,24 @@
   when: monitoring_restart_unhealthy | bool
   block:
     - name: Install restart-unhealthy
-      ansible.builtin.template:
-        src: restart-unhealthy.sh.j2
+      ansible.builtin.copy:
+        src: restart-unhealthy
         dest: /usr/local/sbin/restart-unhealthy
         owner: root
         group: root
         mode: "0755"
+
+    - name: Write the settings of restart-unhealthy
+      ansible.builtin.copy:
+        dest: /etc/restart-unhealthy.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by agent-homelab (Ansible)
+          PROJECT={{ monitoring_compose_project | quote }}
+          STORM={{ monitoring_storm_threshold }}
+          ADMIN_HINT={{ notify_admin_hint | default('your admin agent') | quote }}
 
     - name: Run restart-unhealthy every 5 minutes
       ansible.builtin.cron:
@@ -21,12 +33,23 @@
   when: monitoring_memory_reset | bool
   block:
     - name: Install claude-memory-reset
-      ansible.builtin.template:
-        src: claude-memory-reset.sh.j2
+      ansible.builtin.copy:
+        src: claude-memory-reset
         dest: /usr/local/sbin/claude-memory-reset
         owner: root
         group: root
         mode: "0755"
+
+    - name: Write the settings of claude-memory-reset
+      ansible.builtin.copy:
+        dest: /etc/claude-memory-reset.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by agent-homelab (Ansible)
+          IDLE_MIN={{ memory_reset_idle_min }}
+          BROWSER_IDLE_MIN={{ browser_idle_close_min }}
 
     - name: Nightly restart of idle servers and browsers
       ansible.builtin.cron:

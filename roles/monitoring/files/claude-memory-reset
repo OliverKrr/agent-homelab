@@ -1,5 +1,5 @@
 #!/bin/bash
-# {{ ansible_managed }} (monitoring role)
+# Installed by the monitoring role.
 #
 # Gives memory back by restarting idle Claude Code Remote Control servers and closing idle agent
 # browsers, which only grow while they run. On a small host a server that held one session open
@@ -18,7 +18,8 @@
 # socket on its next call, which starts the browser again.
 #
 # Reads /etc/claude-agents/agents.d/* (name user unit login workdir config_dir cdp_port) and
-# /etc/claude-agents/browsers (name user cdp_port backend_port).
+# /etc/claude-agents/browsers (name user cdp_port backend_port [user]; a fifth column "user" means that
+# chromium-<name> is a unit of that user's own systemd, e.g. a browser on their desktop).
 #
 #   claude-memory-reset nightly       restart every idle server, close every idle browser (cron)
 #   claude-memory-reset guard         only when memory-short says so: the same for the largest idle
@@ -28,38 +29,57 @@
 set -u
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 MODE=${1:-status}
-IDLE_MIN={{ memory_reset_idle_min }}
+IDLE_MIN=30
 LOG=/var/log/claude-memory-reset.log
 STATE=/var/lib/claude-memory-reset
+AGENTS=/etc/claude-agents/agents.d
 BROWSERS=/etc/claude-agents/browsers
+PROC=/proc
+CGROUP=/sys/fs/cgroup
 # A restarted server that is short of memory again at once would only be restarted in a loop.
 GUARD_REST=3600
 MAIL_EVERY=21600
-BROWSER_IDLE_MIN={{ browser_idle_close_min }}
+BROWSER_IDLE_MIN=30
 # More CPU than this per minute counts as use (an idle Chromium: about 1 s/min).
 BROWSER_BUSY_CPU_MS_PER_MIN=3000
+CONF=${CLAUDE_MEMORY_RESET_CONF:-/etc/claude-memory-reset.conf}   # written by the role, or a test's
+# shellcheck source=/dev/null
+[ ! -r "$CONF" ] || . "$CONF"
 
-log() { echo "$(date --iso-8601=seconds) $MODE: $*" >> "$LOG"; }
+log() { echo "$(date -Iseconds) $MODE: $*" >> "$LOG"; }
 
-registry() { cat /etc/claude-agents/agents.d/* 2>/dev/null | awk '$1 !~ /^#/ && NF >= 7'; }
+registry() { cat "$AGENTS"/* 2>/dev/null | awk '$1 !~ /^#/ && NF >= 7'; }
 browser_rows() { [ -r "$BROWSERS" ] && awk '$1 !~ /^#/ && NF >= 4' "$BROWSERS"; }
+
+# systemctl for a unit (the last argument), in its user's systemd where it lives there.
+declare -A user_unit=()
+while read -r name user _ _ manager; do
+  [ "${manager:-}" = user ] && user_unit[chromium-$name]=$user
+done < <(browser_rows)
+sc() {
+  local owner=${user_unit[${*: -1}]:-}
+  if [ -n "$owner" ]; then systemctl --user -M "$owner@" "$@"; else systemctl "$@"; fi
+}
 
 # Anonymous memory + swap of a unit in MiB (0 if it is not running): what only a restart gives
 # back. memory.current would also count page cache, which the kernel drops by itself.
 unit_mib() {
   local cg
-  cg=$(systemctl show -p ControlGroup --value "$1" 2>/dev/null)
-  [ -n "$cg" ] && [ -r "/sys/fs/cgroup$cg/memory.stat" ] || { echo 0; return; }
-  echo $(( ( $(awk '$1 == "anon" {print $2}' "/sys/fs/cgroup$cg/memory.stat") + $(cat "/sys/fs/cgroup$cg/memory.swap.current" 2>/dev/null || echo 0) ) / 1048576 ))
+  cg=$(sc show -p ControlGroup --value "$1" 2>/dev/null)
+  [ -n "$cg" ] && [ -r "$CGROUP$cg/memory.stat" ] || { echo 0; return; }
+  echo $(( ( $(awk '$1 == "anon" {print $2}' "$CGROUP$cg/memory.stat") + $(cat "$CGROUP$cg/memory.swap.current" 2>/dev/null || echo 0) ) / 1048576 ))
 }
 
-# Is the server <unit> (user <user>, workdir <workdir>, config dir <cfg> or -) idle?
+# Is the server <unit> (user <user>, workdir <workdir>, config dir <cfg> or -) idle? The directory the
+# running process uses comes first: it may have been switched to another account since the table was written.
 server_idle() {
-  local unit=$1 user=$2 workdir=$3 cfg=$4 pid home dir
+  local unit=$1 user=$2 workdir=$3 cfg=$4 pid home dir live
   pid=$(systemctl show -p MainPID --value "$unit")
   [ "${pid:-0}" -gt 0 ] || return 0
   home=$(getent passwd "$user" | cut -d: -f6)
+  live=$(tr '\0' '\n' < "$PROC/$pid/environ" 2>/dev/null | sed -n 's/^CLAUDE_CONFIG_DIR=//p')
   [ "$cfg" = - ] && cfg=$home/.claude
+  cfg=${live:-$cfg}
   dir=$cfg/projects/${workdir//\//-}
   [ -d "$dir" ] || return 0
   [ -z "$(find "$dir" -name '*.jsonl' -mmin -"$IDLE_MIN" -print -quit)" ]
@@ -82,7 +102,7 @@ done < <(registry)
 browsers=()
 while read -r name _ cdp _; do
   [ -n "$name" ] || continue
-  systemctl is-active -q "chromium-$name" || continue
+  sc is-active -q "chromium-$name" 2>/dev/null || continue
   browsers+=("chromium-$name|$name's browser|$([ -n "${port_busy[$cdp]:-}" ] && echo 0 || echo 1)")
 done < <(browser_rows)
 all=("${servers[@]}" "${browsers[@]}")
@@ -91,7 +111,7 @@ all=("${servers[@]}" "${browsers[@]}")
 reset_unit() {  # <unit> <label> <mib>
   local verb=restart done=restarted
   case "$1" in chromium-*) verb=stop done=closed ;; esac
-  if systemctl "$verb" "$1"; then log "$done $1 ($2, $3 MiB anon+swap)"
+  if sc "$verb" "$1"; then log "$done $1 ($2, $3 MiB anon+swap)"
   else log "$verb FAILED for $1"; fi
 }
 
@@ -102,9 +122,9 @@ browser_idle() {
   while read -r name _ cdp backend; do
     [ -n "$name" ] || continue
     unit=chromium-$name
-    if ! systemctl is-active -q "$unit"; then rm -f "$STATE/browser-$unit"; continue; fi
-    cg=$(systemctl show -p ControlGroup --value "$unit")
-    cpu=$(awk '$1 == "usage_usec" {print int($2 / 1000)}' "/sys/fs/cgroup$cg/cpu.stat")
+    if ! sc is-active -q "$unit" 2>/dev/null; then rm -f "$STATE/browser-$unit"; continue; fi
+    cg=$(sc show -p ControlGroup --value "$unit")
+    cpu=$(awk '$1 == "usage_usec" {print int($2 / 1000)}' "$CGROUP$cg/cpu.stat")
     # Only what clients send (commands): a page left open keeps pushing events to an attached
     # Playwright for hours although no session is using the browser.
     bytes=$(ss -tniH state established "( sport = :$backend )" | grep -oE 'bytes_received:[0-9]+' | awk -F: '{s += $2} END {print s + 0}')
@@ -169,7 +189,7 @@ case "$MODE" in
         echo "Why: ${reason}."
         echo "Open sessions resume by themselves, and a browser starts again on its next use. ${LOG} has every restart."
         echo; echo "-- before --"; echo "$before"
-        echo; echo "-- now --"; sleep 20; "$0" status
+        echo; echo "-- now --"; sleep 20; "$BASH" "$0" status
       } | host-notify send --level green --key memory-guard --source claude-memory-reset \
           --title "Memory pressure: restarted idle ${label}" \
           --impact "Nothing lost: open sessions resume and browsers start again on their next use." \

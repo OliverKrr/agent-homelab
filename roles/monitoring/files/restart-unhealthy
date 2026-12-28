@@ -1,5 +1,5 @@
 #!/bin/bash
-# {{ ansible_managed }} (monitoring role)
+# Installed by the monitoring role.
 # Restarts containers whose own healthcheck reports "unhealthy", and mails a
 # report. This exists because Docker's `restart: unless-stopped` reacts only to
 # a process EXITING — a container that is up but wedged (a Node process pinned
@@ -11,18 +11,39 @@
 # Deliberately narrow: only containers that DECLARE a healthcheck can be
 # restarted, so adding a container here is an opt-in (give it a healthcheck).
 set -u
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 LOG=/var/log/restart-unhealthy.log
-STAMP="$(date --iso-8601=seconds 2>/dev/null || date)"
+STATE=/var/lib/restart-unhealthy
+PROJECT=                          # only containers of this Compose project; empty: every container
+STORM=3                           # this many unhealthy at once is a host-wide problem
+ADMIN_HINT="your admin agent"
+CONF=${RESTART_UNHEALTHY_CONF:-/etc/restart-unhealthy.conf}   # written by the role, or a test's
+# shellcheck source=/dev/null
+[ ! -r "$CONF" ] || . "$CONF"
+STAMP="$(date -Iseconds)"
 
 command -v docker >/dev/null 2>&1 || exit 0
+mkdir -p "$STATE"
 
-{% if monitoring_compose_project %}
-# Only the stack's own containers: a throwaway compose project (a sandbox test) is not ours to restart.
-{% endif %}
-unhealthy=$(docker ps --filter health=unhealthy {% if monitoring_compose_project %}--filter label=com.docker.compose.project={{ monitoring_compose_project }} {% endif %}\
-  --format '{% raw %}{{.Names}}{% endraw %}' 2>/dev/null || true)
+names_of() { # docker ps arguments; fails when docker does not answer
+  docker ps "$@" ${PROJECT:+--filter "label=com.docker.compose.project=$PROJECT"} --format '{{.Names}}' 2>/dev/null
+}
+# The containers of the open alert. One whose restart failed is stopped, and a stopped container has no
+# health, so "none unhealthy" alone would clear the alert while it is down.
+OPEN="$STATE/open"
+keep_open() { printf '%s\n' "$@" | cat - "$OPEN" 2>/dev/null | sort -u > "$OPEN.new"; mv "$OPEN.new" "$OPEN"; }
+
+unhealthy=$(names_of --filter health=unhealthy) || exit 0
 if [ -z "$unhealthy" ]; then
-  /usr/local/sbin/host-notify ok --key containers-unhealthy --source restart-unhealthy || true
+  if [ -s "$OPEN" ]; then
+    running=$(names_of) && existing=$(names_of -a) || exit 0
+    while read -r c; do
+      # stopped, and not removed on purpose
+      if grep -qxF -- "$c" <<< "$existing" && ! grep -qxF -- "$c" <<< "$running"; then exit 0; fi
+    done < "$OPEN"
+    rm -f "$OPEN"
+  fi
+  host-notify ok --key containers-unhealthy --source restart-unhealthy || true
   exit 0
 fi
 
@@ -31,7 +52,6 @@ fi
 # flagged as manually stopped, so after a reboot `unless-stopped` skips it and the service stays
 # down. One starved night once issued 159 restarts in seven hours. In a storm it restarts nothing
 # and reports the memory instead.
-STORM={{ monitoring_storm_threshold }}
 count=$(echo "$unhealthy" | wc -w)
 storm=no; [ "$count" -ge "$STORM" ] && storm=yes
 
@@ -41,18 +61,18 @@ BODY_FILE=$(mktemp)
     echo "${count} containers unhealthy at once at ${STAMP}: host-wide trouble, so none was restarted."
     echo "Look at the memory report below (and /tmp, a RAM-backed tmpfs) before restarting anything."
   else
-    echo "Unhealthy container(s) detected at ${STAMP} and restarted:"
+    echo "Unhealthy container(s) detected at ${STAMP}, restart issued:"
   fi
   echo
 } > "$BODY_FILE"
 
-names=""
+names="" restarted="" failed=""
 for c in $unhealthy; do
   names="${names:+$names, }$c"
   {
     echo "==== $c ===="
     # The last health probe output and the tail of the log usually say why.
-    docker inspect --format '{% raw %}{{range .State.Health.Log}}{{.End}} exit={{.ExitCode}} {{.Output}}{{end}}{% endraw %}' "$c" 2>/dev/null | tail -5
+    docker inspect --format '{{range .State.Health.Log}}{{.End}} exit={{.ExitCode}} {{.Output}}{{end}}' "$c" 2>/dev/null | tail -5
     echo "-- last 20 log lines --"
     docker logs --tail 20 "$c" 2>&1 || true
     echo
@@ -62,13 +82,19 @@ for c in $unhealthy; do
     continue
   fi
   echo "${STAMP} restarting unhealthy container ${c}" >> "$LOG"
-  docker restart "$c" >/dev/null 2>&1 || echo "${STAMP} restart FAILED for ${c}" >> "$LOG"
+  if docker restart "$c" >/dev/null 2>> "$BODY_FILE"; then
+    restarted="${restarted:+$restarted, }$c"
+  else
+    failed="${failed:+$failed, }$c"
+    keep_open "$c"
+    echo "${STAMP} restart FAILED for ${c}" | tee -a "$LOG" >> "$BODY_FILE"
+  fi
 done
 
 {
   if [ "$storm" = yes ]; then echo "Nothing restarted. Current status:"; else echo "Restart issued. Current status:"; fi
   echo
-  docker ps --format '{% raw %}{{.Names}}\t{{.Status}}{% endraw %}' 2>/dev/null || true
+  docker ps --format '{{.Names}}\t{{.Status}}' 2>/dev/null || true
   # Several containers failing together is usually host memory pressure, so the
   # report carries what holds the RAM.
   echo
@@ -83,17 +109,27 @@ done
 } >> "$BODY_FILE"
 
 # host-notify mails the first occurrence, then at most once a day while containers keep failing,
-# and an all-clear once all are healthy.
+# and an all-clear once none is unhealthy or stopped.
 if [ "$storm" = yes ]; then
-  /usr/local/sbin/host-notify send --level orange --key containers-unhealthy --source restart-unhealthy \
+  # shellcheck disable=SC2086  # one name per word
+  keep_open $unhealthy
+  host-notify send --level orange --key containers-unhealthy --source restart-unhealthy \
     --title "${count} containers unhealthy at once: ${names}" \
     --impact "The host is short of memory or stalled; some services may not answer. None was restarted (that makes a starved host worse)." \
-    --action "None yet: earlyoom frees memory and the containers usually recover. If this is still open in 24 h, ask {{ notify_admin_hint | default('your admin agent') }}." \
+    --action "None yet: earlyoom frees memory and the containers usually recover. If this is still open in 24 h, ask ${ADMIN_HINT}." \
     --status "Checked every 5 min; an all-clear follows when all are healthy" < "$BODY_FILE" || true
-else
+fi
+if [ -n "$failed" ]; then
+  host-notify send --level orange --key containers-unhealthy --source restart-unhealthy \
+    --title "Restart failed for unhealthy container(s): ${failed}" \
+    --impact "Each is down or not working until it is started again." \
+    --action "Ask ${ADMIN_HINT} to look at it: a stopped container does not come back by itself." \
+    --status "Restart failed; an all-clear follows when no container is unhealthy or stopped" < "$BODY_FILE" || true
+fi
+if [ -n "$restarted" ]; then
   # A restart that works is the fix doing its job: daily digest, not a mail of its own.
-  /usr/local/sbin/host-notify send --level green --key "restarted-$(date +%s)" --source restart-unhealthy \
-    --title "Restarted unhealthy container(s): ${names}" \
+  host-notify send --level green --key "restarted-$(date +%s)" --source restart-unhealthy \
+    --title "Restarted unhealthy container(s): ${restarted}" \
     --impact "Each was unavailable for about a minute." \
     --action "None: the restart is the fix. Repeats point to a bug worth a look." \
     --status "Restarted; checked every 5 min" < "$BODY_FILE" || true

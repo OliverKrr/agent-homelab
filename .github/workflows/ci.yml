@@ -26,13 +26,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
-      - name: Tests (secret guard, memory-short, host-notify, host-watch, cve-watch)
+      - name: Tests (secret guard, memory-short, monitoring, host-notify, host-watch, cve-watch)
         run: |
           sudo apt-get -qq update && sudo apt-get -qq install -y jq python3-yaml
           uv run --python 3.12 python -m unittest discover -s tests -v
       - name: Shell scripts parse
         run: |
-          for f in roles/*/files/*.sh roles/agent_host/files/claude-login roles/agent_host/files/claude-workspace-autosave; do
+          for f in roles/*/files/*.sh roles/monitoring/files/* roles/base/files/memory-short \
+              roles/agent_host/files/claude-login roles/agent_host/files/claude-workspace-autosave; do
             bash -n "$f"
           done
 

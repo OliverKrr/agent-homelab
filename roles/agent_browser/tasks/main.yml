@@ -117,7 +117,8 @@
   loop_control: { label: "{{ item.1.unit | replace('NAME', item.0.name) }}" }
   when: not ansible_check_mode
 
-# Read by claude-memory-reset browser-idle (monitoring role): name user cdp_port backend_port.
+# Read by claude-memory-reset browser-idle (monitoring role): name user cdp_port backend_port, and an optional
+# fifth column "user" for a browser that is a unit of the user's own systemd.
 - name: Register the browsers
   ansible.builtin.copy:
     dest: /etc/claude-agents/browsers
