@@ -6,6 +6,10 @@ details below. Alerts that fire within a few minutes of each other go out as ONE
 alert (same --key) is mailed again only after 24 h while it stays open, and once more as resolved.
 Info goes into one daily digest.
 
+With a tracker (config "tracker_dir": any program that keeps alerts as open items, see "Tracker" below)
+mails shrink while it is alive: red at once as before, orange only when the problem is still being
+reported a day later, then weekly, and the digest on Mondays. If the tracker stops, mails are as above.
+
     <details> | host-notify send --level red|orange|green --key KEY --title TEXT
                     [--impact TEXT] [--action TEXT] [--status TEXT] [--source NAME] [--now] [--after N]
                     --after N: mail only once KEY failed N times in a row (no `ok` between), for
@@ -29,6 +33,15 @@ Config: /etc/host-notify.json (written by the notify role):
     hc_alias      {healthchecks.io check name: host-notify key} for jobs that also report here
     heartbeat     name of the healthchecks.io check that proves this host and its notifier are alive
     admin_hint    who to ask when something needs a look ("your admin agent", "the on-call person")
+    tracker_dir   the tracker's directory; empty: no tracker
+    tracker_url   its page, added to the footer of every mail
+    restart_actions    {unit name without suffix: what to do when it loops} instead of admin_hint
+    restart_hold_file  while this file is younger than 20 min no restart loop is reported (touch it
+                       while something that watches the restarts itself deploys)
+
+Tracker: it touches <tracker_dir>/alive at least every 15 minutes and picks up <tracker_dir>/spool/*.json,
+one event per file: {"type": "signal", level, key, title, impact, action, status, source, details, ts},
+{"type": "mailed", key, ts} and {"type": "clear", key, note, ts}.
 """
 
 from __future__ import annotations
@@ -54,6 +67,7 @@ from zoneinfo import ZoneInfo
 CONF = Path(os.environ.get("HOST_NOTIFY_CONF", "/etc/host-notify.json"))
 STATE_DIR = Path(os.environ.get("HOST_NOTIFY_STATE", "/var/lib/host-notify"))
 SELF = "/usr/local/sbin/host-notify"
+RESTART_HOLD_S = 20 * 60  # an older hold file was left behind by a crash
 REMIND_S = 24 * 3600  # same open alert: one mail per day at most
 EXPIRE_S = 24 * 3600  # an alert not seen for a day counts as gone (next one mails again)
 BUNDLE_S = 120  # wait this long after the first alert for others to join it
@@ -67,11 +81,17 @@ LEVELS = {
     "green": ("🟢", "Info", "#2e7d32"),
 }
 RANK = {"green": 0, "orange": 1, "red": 2}
+# With a live tracker. 23.5 h, not 24: a daily job's second failure comes a few seconds early or late.
+QUIET_ORANGE_S = 23.5 * 3600
+QUIET_REMIND_S = 7 * 24 * 3600
+QUIET_EXPIRE_S = 26 * 3600
+TRACKER_ALIVE_S = 15 * 60
 
 
 def conf() -> dict:
     c = {"to": "root", "home_tz": "UTC", "tz_file": "", "digest_hour": 7, "watch_units": [],
-         "hc_alias": {}, "heartbeat": "host-heartbeat", "admin_hint": "your admin agent"}
+         "hc_alias": {}, "heartbeat": "host-heartbeat", "admin_hint": "your admin agent",
+         "tracker_dir": "", "tracker_url": "", "restart_actions": {}, "restart_hold_file": ""}
     try:
         c |= json.loads(CONF.read_text())
     except FileNotFoundError:
@@ -86,6 +106,32 @@ def local_tz(c: dict) -> ZoneInfo:
         return ZoneInfo(c["home_tz"])
 
 
+def quiet(c: dict) -> bool:
+    """The tracker picks alerts up right now, so an orange one need not be mailed at once."""
+    if not c.get("tracker_dir"):
+        return False
+    try:
+        return time.time() - (Path(c["tracker_dir"]) / "alive").stat().st_mtime < TRACKER_ALIVE_S
+    except OSError:
+        return False
+
+
+def emit(c: dict, event: dict) -> None:
+    """Hand one event to the tracker. Best effort: a mail must never fail because of it."""
+    if not c.get("tracker_dir"):
+        return
+    spool = Path(c["tracker_dir"]) / "spool"
+    name = f"{time.time_ns()}-{os.getpid()}"
+    try:
+        fd = os.open(spool / f".{name}", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+        with os.fdopen(fd, "w") as f:
+            os.fchmod(f.fileno(), 0o644)
+            json.dump(event, f, ensure_ascii=False)
+        os.replace(spool / f".{name}", spool / f"{name}.json")
+    except OSError as exc:
+        print(f"host-notify: tracker spool: {exc}", file=sys.stderr)
+
+
 class State:
     """incidents.json, queue.json, digest.json under one lock."""
 
@@ -96,6 +142,7 @@ class State:
         self.inc = self._load("incidents.json", {})
         self.queue = self._load("queue.json", [])
         self.digest = self._load("digest.json", {"items": [], "sent": ""})
+        self.open = self._load("tracker-open.json", [])  # keys the tracker still has to see cleared
         return self
 
     def _load(self, name: str, default):
@@ -105,14 +152,15 @@ class State:
             return default
 
     def __exit__(self, *exc) -> None:
-        for name, val in (("incidents.json", self.inc), ("queue.json", self.queue), ("digest.json", self.digest)):
+        for name, val in (("incidents.json", self.inc), ("queue.json", self.queue), ("digest.json", self.digest),
+                          ("tracker-open.json", self.open)):
             tmp = STATE_DIR / (name + ".tmp")
             tmp.write_text(json.dumps(val, indent=1, ensure_ascii=False))
             tmp.replace(STATE_DIR / name)
         self.lock.close()
 
-    def expire(self, now: float) -> None:
-        for k in [k for k, v in self.inc.items() if now - v["last_seen"] > EXPIRE_S]:
+    def expire(self, now: float, after: float = EXPIRE_S) -> None:
+        for k in [k for k, v in self.inc.items() if now - v["last_seen"] > after]:
             del self.inc[k]
 
 
@@ -172,7 +220,7 @@ def details_block(item: dict) -> str:
     )
 
 
-def compose(items: list[dict], c: dict, digest: bool = False) -> tuple[str, str, str]:
+def compose(items: list[dict], c: dict, digest: bool = False, period: str = "daily") -> tuple[str, str, str]:
     """-> subject, plain text, html for one alert, a bundle, or the digest."""
     # The digest is info by definition: a green banner to match its subject. Open problems inside
     # it keep their own light (they were mailed already).
@@ -181,8 +229,8 @@ def compose(items: list[dict], c: dict, digest: bool = False) -> tuple[str, str,
     host = socket.gethostname()
     now = time.time()
     if digest:
-        subject = f"🟢 {host} daily digest: {len(items)} item(s)"
-        headline = f"Daily digest, {datetime.fromtimestamp(now, local_tz(c)):%a %d %b}"
+        subject = f"🟢 {host} {period} digest: {len(items)} item(s)"
+        headline = f"{period.capitalize()} digest, {datetime.fromtimestamp(now, local_tz(c)):%a %d %b}"
     elif len(items) == 1:
         subject = f"{emoji} {word} · {items[0]['title']}"
         headline = items[0]["title"]
@@ -227,6 +275,8 @@ def compose(items: list[dict], c: dict, digest: bool = False) -> tuple[str, str,
         f"{host} · {fmt_time(now, c)} · the same open problem is mailed at most once a day, "
         "and once more when it is resolved"
     )
+    if c.get("tracker_url"):
+        foot += f" · {c['tracker_url']}"
     h.append(f'<p style="color:#888;font-size:12px;margin-top:16px">{html.escape(foot)}</p></div></div>')
     pt += ["", "--", foot]
     return subject, "\n".join(pt), "".join(h)
@@ -263,27 +313,37 @@ def cmd_send(a: argparse.Namespace, c: dict) -> None:
     now = time.time()
     item = {"level": a.level, "key": a.key, "title": a.title, "impact": a.impact, "action": a.action,
             "status": a.status, "source": a.source, "details": details, "ts": now}
+    calm = quiet(c)
+    if a.after == 1:
+        emit(c, {"type": "signal", **item})
     if a.level == "green" and not a.now:
         with State() as s:
             s.digest["items"].append(item)
         return
     with State() as s:
-        s.expire(now)
+        if a.level != "green" and a.key not in s.open:
+            s.open.append(a.key)
+        s.expire(now, QUIET_EXPIRE_S if calm else EXPIRE_S)
         inc = s.inc.get(a.key)
         if inc:
             inc["count"] += 1
             inc["last_seen"] = now
             if inc["last_mailed"] == 0 and inc["count"] < a.after:
                 return  # still below the --after threshold
+            if a.after > 1:
+                emit(c, {"type": "signal", **item})
             escalated = RANK[a.level] > RANK[inc["level"]]
-            if not escalated and now - inc["last_mailed"] < REMIND_S:
-                return  # same open problem, mailed within the last day
+            remind = QUIET_REMIND_S if calm and a.level == "orange" else REMIND_S
+            if not escalated and now - inc["last_mailed"] < remind:
+                return  # same open problem, mailed within the last day (or week)
             inc["level"] = a.level
         else:
             inc = s.inc[a.key] = {"level": a.level, "title": a.title, "first": now, "last_seen": now,
                                   "last_mailed": 0, "count": 1}
             if a.after > 1:
                 return  # first miss of a noisy check: remember it, mail on the next one
+        if calm and a.level == "orange" and now - inc["first"] < QUIET_ORANGE_S:
+            return  # the tracker has it; mail only if it is still reported a day later
         inc["last_mailed"] = now
         item["count"] = inc["count"]
         item["first_h"] = fmt_time(inc["first"], c)
@@ -297,6 +357,9 @@ def cmd_send(a: argparse.Namespace, c: dict) -> None:
 def cmd_ok(a: argparse.Namespace, c: dict) -> None:
     now = time.time()
     with State() as s:
+        if a.key in s.open:
+            s.open.remove(a.key)
+            emit(c, {"type": "clear", "key": a.key, "note": a.note or "", "ts": now})
         inc = s.inc.pop(a.key, None)
         if not inc:
             return
@@ -323,10 +386,17 @@ def cmd_flush(c: dict) -> None:
     if not send_mail(c, *compose(items, c)):
         with State() as s:  # put them back for the next flush
             s.queue = items + s.queue
+        return
+    for i in items:
+        if i["level"] != "green":
+            emit(c, {"type": "mailed", "key": i["key"], "ts": time.time()})
 
 
 def cmd_digest(a: argparse.Namespace, c: dict) -> None:
     now = datetime.now(local_tz(c))
+    calm = quiet(c)
+    if calm and now.weekday() != 0 and not a.force:
+        return  # weekly, on Mondays; the tracker has everything in between
     with State() as s:
         if not a.force and (now.hour != c["digest_hour"] or s.digest.get("sent") == now.date().isoformat()):
             return
@@ -338,7 +408,9 @@ def cmd_digest(a: argparse.Namespace, c: dict) -> None:
                   "status": f"since {ago(time.time() - v['first'])}, seen {v['count']}×"} for v in open_inc] + items
     if not items:
         return
-    if not send_mail(c, *compose(items, c, digest=True)):
+    if calm:  # a week of details would be unreadable
+        items = [{**i, "details": ""} for i in items]
+    if not send_mail(c, *compose(items, c, digest=True, period="weekly" if calm else "daily")):
         with State() as s:
             s.digest["items"] = [i for i in items if i.get("key")] + s.digest["items"]
             s.digest["sent"] = ""
@@ -368,6 +440,7 @@ def cmd_hc_poll(a: argparse.Namespace, c: dict) -> None:
     check that mails directly); every other check is read here and reported through host-notify,
     bundled and deduplicated like everything else."""
     check_restart_loops(c)  # first: it needs no network
+    check_tracker(c)
     try:
         key = HC_KEY.read_text().strip()
     except FileNotFoundError:
@@ -426,6 +499,31 @@ def cmd_hc_poll(a: argparse.Namespace, c: dict) -> None:
         print(f"heartbeat ping failed: {exc}", file=sys.stderr)
 
 
+def check_tracker(c: dict) -> None:
+    """When the tracker is down, quiet() is false and mails are as they were without it; this one
+    says why they are back."""
+    if not c.get("tracker_dir"):
+        return
+    sys.stdin = open(os.devnull)
+    if quiet(c):
+        cmd_ok(argparse.Namespace(key="tracker-down", note="", source="host-notify"), c)
+    else:
+        cmd_send(argparse.Namespace(
+            level="orange", key="tracker-down", title="The alert tracker does not pick up alerts",
+            impact="Alerts are mailed one by one again until it runs.",
+            action=f"None for now. If it is still down tomorrow, ask {c['admin_hint']} to look at it.",
+            status="No sign of life for 15 minutes", source="host-notify", now=False, after=2), c)
+
+
+def restarts_on_hold(c: dict) -> bool:
+    if not c.get("restart_hold_file"):
+        return False
+    try:
+        return time.time() - Path(c["restart_hold_file"]).stat().st_mtime < RESTART_HOLD_S
+    except OSError:
+        return False
+
+
 def check_restart_loops(c: dict) -> None:
     """A unit that systemd keeps restarting still reads "active" between attempts, so nothing else
     notices; a service can loop thousands of times over days. Compare NRestarts with the previous
@@ -457,6 +555,8 @@ def check_restart_loops(c: dict) -> None:
         k = f"restart-loop:{unit}"
         if unit not in before:
             continue
+        if n - before[unit] >= 3 and restarts_on_hold(c):
+            continue  # a loop that outlives the hold is reported
         if n - before[unit] >= 3:
             log = subprocess.run(["journalctl", "-u", unit, "-n", "15", "--no-pager", "-o", "cat"],
                                  capture_output=True, text=True).stdout
@@ -464,7 +564,9 @@ def check_restart_loops(c: dict) -> None:
             cmd_send(argparse.Namespace(
                 level="red", key=k, title=f"{unit} keeps crashing and restarting",
                 impact="The service is effectively down, although systemd shows it as running between attempts.",
-                action=f"Ask {c['admin_hint']} to look at it (the log below usually says why).",
+                action=c["restart_actions"].get(
+                    unit.removesuffix(".service").split("@")[0],
+                    f"Ask {c['admin_hint']} to look at it (the log below usually says why)."),
                 status=f"{n - before[unit]} restarts in the last 5 min, {n} since boot",
                 source="host-notify restart watch", now=False, after=1), c)
         elif n == before[unit]:

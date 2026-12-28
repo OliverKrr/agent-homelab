@@ -25,7 +25,8 @@ What you get:
   An agent's workspace can be a private repo it commits and pushes itself, with an autosave as the
   safety net.
 - **Operations.** One mail path (`host-notify`): a traffic light per mail, bundling of alerts that
-  fire together, one reminder a day per open problem, a daily digest for everything else.
+  fire together, one reminder a day per open problem, a daily digest for everything else; a tracker of
+  your own can take the alerts as open items instead.
   earlyoom ends a runaway process before the host swaps itself unreachable, and says so by mail.
   Unattended security upgrades, with a watchdog that notices when they silently stop matching.
 - **Spaces.** One Remote Control server per topic (a project, a chore, a hobby), all as one

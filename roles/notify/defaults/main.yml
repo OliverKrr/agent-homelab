@@ -21,3 +21,17 @@ notify_hc_alias:
 notify_heartbeat_check: "host-heartbeat"
 # Who an alert tells you to ask when something needs a look.
 notify_admin_hint: "your admin agent"
+# Restart loops of these units get this advice instead: {unit name without ".service": "what to do"}.
+notify_restart_actions: {}
+# While this file is younger than 20 minutes no restart loop is reported.
+notify_restart_hold_file: ""
+
+# A program of yours that keeps alerts as open items, and its page. While it is alive, single orange
+# alerts are not mailed. What it has to do: the "Tracker" part of the help text in files/host-notify.
+notify_tracker_dir: ""
+notify_tracker_url: ""
+
+# false: something else on this host installs msmtp and writes /etc/msmtprc.
+notify_manage_smtp: true
+# A second path for the command, for scripts that call it by another name.
+notify_command_link: ""

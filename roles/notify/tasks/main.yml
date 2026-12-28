@@ -2,7 +2,13 @@
 # notify: one mail path for every script on the host. msmtp sends; host-notify decides what is
 # worth a mail (traffic light, bundling, one reminder a day, a daily digest for info).
 
+- name: Assert the recipient is provided
+  ansible.builtin.assert:
+    that: alert_email_to | length > 0
+    fail_msg: "Set alert_email_to in group_vars/all.yml"
+
 - name: Install msmtp and mailx
+  when: notify_manage_smtp | bool
   ansible.builtin.apt:
     name: [msmtp-mta, bsd-mailx, ca-certificates]
     state: present
@@ -10,16 +16,17 @@
     cache_valid_time: 3600
 
 - name: Assert the mail settings are provided
+  when: notify_manage_smtp | bool
   ansible.builtin.assert:
     that:
-      - alert_email_to | length > 0
       - smtp_host | length > 0
       - smtp_user | length > 0
       - smtp_password is defined
-    fail_msg: "Set alert_email_to, smtp_host and smtp_user in group_vars/all.yml and smtp_password in secrets.yml"
+    fail_msg: "Set smtp_host and smtp_user in group_vars/all.yml and smtp_password in secrets.yml"
 
 # diff: false, because the file holds the relay password and `--check --diff` would print it.
 - name: Write the msmtp config
+  when: notify_manage_smtp | bool
   ansible.builtin.template:
     src: msmtprc.j2
     dest: /etc/msmtprc
@@ -29,6 +36,7 @@
   diff: false
 
 - name: Ensure the msmtp log exists
+  when: notify_manage_smtp | bool
   ansible.builtin.file:
     path: /var/log/msmtp.log
     state: touch
@@ -46,6 +54,14 @@
     group: root
     mode: "0755"
 
+- name: Link host-notify under its second name
+  when: notify_command_link | length > 0
+  ansible.builtin.file:
+    src: /usr/local/sbin/host-notify
+    dest: "{{ notify_command_link }}"
+    state: link
+    force: true
+
 - name: Write /etc/host-notify.json
   ansible.builtin.copy:
     dest: /etc/host-notify.json
@@ -55,7 +71,9 @@
     content: "{{ {'to': alert_email_to, 'home_tz': notify_home_tz, 'tz_file': notify_tz_file,
                  'digest_hour': notify_digest_hour, 'watch_units': notify_watch_units,
                  'hc_alias': notify_hc_alias, 'heartbeat': notify_heartbeat_check,
-                 'admin_hint': notify_admin_hint} | to_nice_json }}\n"
+                 'admin_hint': notify_admin_hint, 'restart_actions': notify_restart_actions,
+                 'restart_hold_file': notify_restart_hold_file, 'tracker_dir': notify_tracker_dir,
+                 'tracker_url': notify_tracker_url} | to_nice_json }}\n"
 
 # digest: hourly, sends once at notify_digest_hour local time; hc: every 5 min, also flushes anything
 # a crashed run left queued.
