@@ -22,7 +22,7 @@ jobs:
         run: |
           uvx --from ansible-core ansible-galaxy collection install -r requirements.yml -p .ansible/collections
           uvx --with ansible-core ansible-lint
-      - name: Tests (secret guard, cve-watch)
+      - name: Tests (secret guard, host-watch, cve-watch)
         run: |
           sudo apt-get -qq update && sudo apt-get -qq install -y jq python3-yaml
           uv run --python 3.12 python -m unittest discover -s tests -v

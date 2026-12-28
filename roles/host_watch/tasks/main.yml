@@ -1,0 +1,39 @@
+---
+- name: Install host-watch
+  ansible.builtin.copy:
+    src: host-watch
+    dest: /usr/local/sbin/host-watch
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write its settings
+  ansible.builtin.copy:
+    content: >-
+      {{ {'trusted_networks': host_watch_trusted_networks,
+          'workshop_users': (claude_agents | default([]) | map(attribute='user') | list
+                             + [spaces_user | default('spaces'), cve_watch_user | default('cvewatch'), ansible_user | default('root')]
+                             + host_watch_extra_workshop_users) | difference(['root']) | unique | sort,
+          'admin_hint': notify_admin_hint | default('your admin agent')} | to_nice_json }}
+    dest: /etc/host-watch.json
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install the units
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [host-watch.service, host-watch.timer, host-watch-packages.service, host-watch-packages.timer]
+
+- name: Enable the timers
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+  loop: [host-watch.timer, host-watch-packages.timer]
+  when: not ansible_check_mode

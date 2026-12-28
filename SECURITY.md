@@ -39,6 +39,8 @@ Deliberate trade-offs or open work; a fix for any of them is welcome.
   pinned to their own packages, and updated unattended.
 - **The secret guard is a speed bump, not a boundary:** it checks Claude Code's file and shell tools,
   not MCP tools, so an agent's own browser can still open `file://` paths in its home.
+- **`host_watch` is an alarm, not a lock.** Someone with root can switch it off or accept their own
+  change; data being read, UDP ports and processes that live less than 5 minutes stay unseen.
 - **The CVE briefing sends the inventory out.** Component versions, open findings and your exposure notes
   go to the model, and a prompt injection on a page it reads could put them into a URL it fetches.
   Leave `cve_watch_briefing` off if that is too much.

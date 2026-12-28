@@ -1,0 +1,19 @@
+---
+# host-watch: every 5 minutes, has something on this host changed that no deploy and no package
+# explains? New login users, SSH keys, sudo rights, units and cron jobs, open TCP ports, setuid programs,
+# containers with more rights, programs run from /tmp, SSH logins from unknown networks; nightly, every
+# packaged program file against its package. Reports through host-notify (notify role).
+#
+# The playbook looks before it changes anything and accepts its own changes at the end (pre_tasks and
+# post_tasks in playbook.yml), so a deploy raises nothing. Accept a change you made by hand with
+#   sudo host-watch accept --note "why"
+# It cannot stop anyone who already has root; it makes an intrusion that is not careful visible.
+
+# Networks SSH logins are expected from: those the firewall role lets in, plus the tailnet.
+host_watch_trusted_networks: >-
+  {{ firewall_ssh_from | default([firewall_lan_subnet | default('192.168.1.0/24')])
+     + (['100.64.0.0/10', 'fd7a:115c:a1e0::/48'] if enable_tailscale | default(false) | bool else []) }}
+
+# The agents, the spaces user and your admin login may run programs from /tmp, since they build and test
+# there. Add other people who do; never a service's user.
+host_watch_extra_workshop_users: []

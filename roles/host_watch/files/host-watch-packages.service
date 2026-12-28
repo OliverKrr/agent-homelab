@@ -1,0 +1,7 @@
+# Managed by agent-homelab (Ansible), host_watch role
+[Unit]
+Description=host-watch: compare every packaged file with its package
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/host-watch packages

@@ -1,0 +1,10 @@
+# Managed by agent-homelab (Ansible), host_watch role
+[Unit]
+Description=host-watch package comparison, nightly
+
+[Timer]
+OnCalendar=*-*-* 03:37:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

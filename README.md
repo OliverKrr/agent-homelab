@@ -6,8 +6,8 @@ Run [Claude Code](https://code.claude.com) agents unattended on a small server a
 the Claude app on your phone, with the monitoring, security and self-maintenance that an always-on
 host needs. An Ansible project for any Debian 12/13 host, arm64 or amd64, extracted from a setup that runs
 on a **Raspberry Pi 4 with an SSD**. Every role has run on a fresh Debian 13 (trixie) container and,
-with reboots, on a Debian 13 VM; CI lints the roles, tests the secret guard and the CVE watch, and
-scans the history for secrets.
+with reboots, on a Debian 13 VM; CI lints the roles, tests the secret guard, the CVE watch and
+host-watch, and scans the history for secrets.
 
 What you get:
 
@@ -48,6 +48,10 @@ What you get:
   match, and an autofix updates one Compose service at a time, only when the image is Docker Hub's
   own and at least 24 hours old, Trivy sees a fix and nothing worse, a second Claude run finds no
   sign of a bad release, and the healthcheck passes. Otherwise the old image stays or comes back.
+- **An alarm for changes nobody ordered.** Every 5 minutes `host-watch` compares login users, sudo
+  rights, SSH keys, units, cron jobs, open ports, setuid programs and container rights with an
+  accepted baseline, and reports programs run from `/tmp` and SSH logins from unknown networks.
+  Deploys and package upgrades explain themselves, so what is left is worth reading.
 - **Raspberry Pi specifics** in their own optional role: the memory cgroup controller Raspberry Pi
   OS ships disabled (without it every container `mem_limit` is silently ignored) and pressure stall
   information.
@@ -66,6 +70,7 @@ What you get:
 | `cloudflare_tunnel` | cloudflared from Cloudflare's apt repo as a hardened service with the tunnel's token, the Origin CA root, restart on upgrade | off |
 | `monitoring` | `restart-unhealthy` with a storm guard, `claude-memory-reset` for idle servers and browsers | on |
 | `cve_watch` | a Trivy scan of the running containers every 6 hours; optional: a daily Claude advisory briefing, gated automatic updates and rebuilds of one Compose stack | off |
+| `host_watch` | reports new users, keys, units, ports, setuid programs, container rights and logins that no deploy explains; nightly check of every packaged program | off |
 | `healthchecks` | `healthchecks-ctl` and the API key the host heartbeat needs, optional timezone sync | off |
 | `firewall` | ufw default-deny, SSH and HTTPS allowlists, the DOCKER-USER guard, fail2ban | off |
 
@@ -134,6 +139,7 @@ The host now appears as a device in the Claude app.
 | Sign a browser in to a site | `ssh -L 5902:127.0.0.1:5902 <admin>@<host>`, then a VNC viewer on `localhost:5902` |
 | What holds the memory | `sudo claude-memory-reset status` |
 | List the healthchecks.io checks | `sudo healthchecks-ctl list` |
+| What changed on the host unexplained | `sudo host-watch show`, then `sudo host-watch accept --note "why"` |
 | Scan for vulnerabilities now | `sudo cve-scan` (`--no-mail` only prints) |
 | What would the autofix do | `sudo cve-autofix --dry-run --no-mail` |
 | Is the tunnel up | `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:20241/ready` → `200` |
@@ -158,8 +164,13 @@ example trip included).
 
 ## Development
 
-`just test` runs the tests of the secret guard and, on Linux, of the CVE watch (`just test-linux` runs
-them in a container elsewhere); `just lint` runs yamllint and ansible-lint, as CI does.
+`just test` runs the tests of the secret guard, host-watch and, on Linux, of the CVE watch
+(`just test-linux` runs them in a container elsewhere); `just lint` runs yamllint and ansible-lint, as CI does.
+
+## More
+
+The setup behind this blueprint also runs tools of my own, from CLIs for agents to self-hosted services:
+see [my other projects](https://github.com/OliverKrr#projects).
 
 ## License
 

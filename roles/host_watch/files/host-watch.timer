@@ -1,0 +1,10 @@
+# Managed by agent-homelab (Ansible), host_watch role
+[Unit]
+Description=host-watch every 5 minutes
+
+[Timer]
+OnBootSec=4min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target

@@ -26,7 +26,7 @@ update-claude:
 edit-secrets:
     ansible-vault edit secrets.yml {{vault}}
 
-# Tests for the secret guard hook and the cve-watch scripts (those only on Linux: test-linux)
+# Tests for the secret guard, host-watch and the cve-watch scripts (the last only on Linux: test-linux)
 test:
     uv run python -m unittest discover -s tests -v
 

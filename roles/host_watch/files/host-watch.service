@@ -1,0 +1,8 @@
+# Managed by agent-homelab (Ansible), host_watch role
+[Unit]
+Description=host-watch: changes no deploy and no package explains
+
+[Service]
+Type=oneshot
+Nice=10
+ExecStart=/usr/local/sbin/host-watch check

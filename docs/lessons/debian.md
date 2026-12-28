@@ -85,3 +85,15 @@ link with a file of its own loses to it; write through the link (Ansible's `copy
 `follow: true`) or use `localectl set-locale`.
 
 In the blueprint: the `base` role's locale task.
+
+## An alarm for host changes is read only when deploys explain themselves
+
+A file-integrity checker cannot tell your own change from a stranger's, so it reports both: hundreds of
+lines after every deploy and package upgrade, until nobody opens the mails. Let the deploy take part.
+Look once before it changes anything and note what is unexplained, then accept at its end only what
+changed in between; accepting the whole present state would also accept whatever an intruder did before
+the deploy. For packaged configuration files compare with the hash dpkg recorded, so upgrades explain
+themselves too. Report what comes and goes, such as a build's processes, only when two looks in a row
+see it.
+
+In the blueprint: the `host_watch` role, with `pre_tasks` and `post_tasks` in `playbook.yml`.

@@ -39,6 +39,7 @@ role.
 - [A memory stall never trips the hardware watchdog; earlyoom does](debian.md#a-memory-stall-never-trips-the-hardware-watchdog-earlyoom-does)
 - [Raspberry Pi OS keeps the journal in RAM, so a crash takes the evidence with it](debian.md#raspberry-pi-os-keeps-the-journal-in-ram-so-a-crash-takes-the-evidence-with-it)
 - [Debian 13 puts the old locale back at every boot](debian.md#debian-13-puts-the-old-locale-back-at-every-boot)
+- [An alarm for host changes is read only when deploys explain themselves](debian.md#an-alarm-for-host-changes-is-read-only-when-deploys-explain-themselves)
 
 ## Network
 

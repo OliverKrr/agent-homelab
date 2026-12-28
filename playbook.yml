@@ -9,6 +9,19 @@
   become: true
   vars_files:
     - "{{ secrets_file | default('secrets.yml') }}"
+  # host_watch reports what no deploy explains. It looks once before the play changes anything, and the
+  # play's own changes become the new baseline at the end; both do nothing where it is not installed.
+  pre_tasks:
+    - name: Is host-watch installed?
+      ansible.builtin.stat:
+        path: /usr/local/sbin/host-watch
+      register: host_watch_installed
+      tags: [always]
+    - name: Look for unexplained changes, then stay quiet during the deploy
+      ansible.builtin.command: /usr/local/sbin/host-watch deploying
+      changed_when: false
+      when: host_watch_installed.stat.exists and not ansible_check_mode
+      tags: [always]
   roles:
     - role: base
       tags: [base]
@@ -40,6 +53,9 @@
     - role: cve_watch
       tags: [cve_watch]
       when: enable_cve_watch | default(false) | bool
+    - role: host_watch
+      tags: [host_watch]
+      when: enable_host_watch | default(false) | bool
     - role: healthchecks
       tags: [healthchecks]
       when: enable_healthchecks | default(false) | bool
@@ -47,3 +63,16 @@
     - role: firewall
       tags: [firewall]
       when: enable_firewall | default(false) | bool
+  post_tasks:
+    # Asked again: the deploy that installs host-watch also takes its first baseline.
+    - name: Is host-watch installed now?
+      ansible.builtin.stat:
+        path: /usr/local/sbin/host-watch
+      register: host_watch_installed
+      tags: [always]
+    - name: Accept what this deploy changed
+      ansible.builtin.command:
+        argv: [/usr/local/sbin/host-watch, accept, --deploy, --note, "deploy, tags {{ ansible_run_tags | join(',') }}"]
+      changed_when: false
+      when: host_watch_installed.stat.exists and not ansible_check_mode
+      tags: [always]

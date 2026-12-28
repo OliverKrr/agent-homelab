@@ -33,6 +33,7 @@ checks.
    | no containers | `base_docker: false`, `enable_monitoring` keeps only the memory reset |
    | reach it from outside home | `enable_tailscale`, a `tailscale-policy.hujson` from the example with their login in `tests`; `enable_firewall` only after Tailscale works (step 6) |
    | a Raspberry Pi on cable that also has Wi-Fi set up | `raspberry_pi_wifi_fallback: true` |
+   | to hear about break-ins or changes nobody ordered | `enable_host_watch`; `host_watch_trusted_networks` when they log in over SSH from outside the LAN and the tailnet |
    | known vulnerabilities in the containers found, or fixed | `enable_cve_watch` alone scans and mails; `cve_watch_stack_dir` plus the token adds `cve_watch_briefing`, then `cve_watch_autofix` once a dry run looks right |
    | publish a site from it | `enable_cloudflare_tunnel`, `firewall_https_sources` at `[lan]` at most |
 

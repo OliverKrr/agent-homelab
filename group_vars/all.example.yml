@@ -16,6 +16,7 @@ enable_tailscale: false
 enable_cloudflare_tunnel: false   # publish a site without a port forward
 enable_monitoring: true
 enable_cve_watch: false      # vulnerability scan of the containers, optional Claude briefing and fixes
+enable_host_watch: false     # report changes to the host that no deploy and no package explains
 enable_healthchecks: false
 
 # --- base -------------------------------------------------------------------
@@ -95,6 +96,10 @@ tailscale_tags: ["tag:server"]     # must exist in your tailnet policy's tagOwne
 
 # --- monitoring -------------------------------------------------------------
 # monitoring_compose_project: my-stack       # restart only this Compose project's containers
+
+# --- host_watch -------------------------------------------------------------
+# Networks SSH logins are expected from; default: firewall_ssh_from, plus the tailnet with Tailscale.
+# host_watch_trusted_networks: ["192.168.1.0/24", "100.64.0.0/10"]
 
 # --- cve_watch --------------------------------------------------------------
 # On its own the role only scans and mails. Turn the next layers on one at a time.

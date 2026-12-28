@@ -75,5 +75,10 @@ a host without a user D-Bus session.
 - With the briefing: `sudo cve-briefing --no-mail` ends with `ok`.
 - With autofix: `sudo cve-autofix --dry-run --no-mail` ends with `ok` and says per service what it would do.
 
+## host_watch
+- `systemctl list-timers 'host-watch*' --no-legend | wc -l` → 2.
+- `sudo host-watch show` prints nothing right after a deploy. A line it does print was there before the
+  deploy: find what made that change, and let the person decide before anyone runs `accept --note`.
+
 ## healthchecks
 - `sudo healthchecks-ctl status` → `key ok (read-write)`; without a key it says how to add one.

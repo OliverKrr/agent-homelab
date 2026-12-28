@@ -1,0 +1,428 @@
+#!/usr/bin/python3 -I
+"""host-watch: has something on this host changed that no deploy and no package explains?
+
+It compares the places an intruder has to touch with an accepted baseline, and looks at running
+processes and SSH logins. It reports through host-notify, one alert per category.
+
+    host-watch check             compare and report (timer, every 5 min)
+    host-watch packages          compare every packaged file with its package (nightly; takes minutes)
+    host-watch deploying         a deploy starts: look once, then stay quiet for up to 30 min
+    host-watch accept --deploy   a deploy ended: accept what changed since `deploying`; what was
+                                 unexplained before the deploy stays reported
+    host-watch accept --note T   by hand, after checking: everything as it is now is accepted
+    host-watch show              what differs from the baseline now
+
+What it does not do: someone who already has root can switch it off or accept their own change, and
+it sees neither data being read nor processes that live less than 5 minutes.
+
+Config: /etc/host-watch.json (written by the host_watch role):
+    trusted_networks  networks SSH logins are expected from (loopback always is)
+    workshop_users    users who may run programs from /tmp, because they build and test there
+    admin_hint        who the mails tell you to ask
+"""
+
+import argparse
+import fcntl
+import hashlib
+import ipaddress
+import json
+import os
+import pwd
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+CONF = Path(os.environ.get("HOST_WATCH_CONF", "/etc/host-watch.json"))
+STATE = Path(os.environ.get("HOST_WATCH_STATE", "/var/lib/host-watch"))
+NOTIFY = "/usr/local/sbin/host-notify"
+DEPLOY_QUIET_S = 1800
+SUID_EVERY_S = 6 * 3600
+TEMP_DIRS = ("/tmp/", "/var/tmp/", "/dev/shm/", "/run/user/")
+ADMIN_GROUPS = ("sudo", "docker", "adm", "shadow", "disk", "lxd", "incus-admin")
+
+# category: (level, title, what it means)
+CATEGORIES = {
+    "accounts": ("red", "A user account, sudo right or admin group changed",
+                 "Someone may have given themselves lasting access."),
+    "access": ("red", "SSH keys or the SSH configuration changed", "A new key is a new way in."),
+    "preload": ("red", "A library is forced into every program", "The usual way to hide an intruder's processes."),
+    "logins": ("red", "SSH login from an unknown network", "Logins are expected only from the trusted networks."),
+    "tempexec": ("red", "A service runs a program from a temporary folder",
+                 "Typical for a miner or a backdoor after a break-in."),
+    "autostart": ("orange", "Something new starts by itself", "A service, timer or cron job no deploy installed."),
+    "listeners": ("orange", "A program listens on the network that did not before", "A new way to reach this host."),
+    "suid": ("orange", "A program that runs with root rights appeared or changed", ""),
+    "containers": ("orange", "A container appeared or got more rights", ""),
+    "programs": ("orange", "A container runs a program it never ran before", ""),
+}  # fmt: skip
+GONE_IS_FINE = {"listeners", "containers", "suid", "autostart"}
+
+
+def load(name, default):
+    try:
+        return json.loads((STATE / name).read_text())
+    except (OSError, ValueError):
+        return default
+
+
+def save(name, value):
+    tmp = STATE / f"{name}.tmp"
+    tmp.write_text(json.dumps(value, indent=1, sort_keys=True))
+    tmp.replace(STATE / name)
+
+
+def config():
+    return json.loads(CONF.read_text())
+
+
+def run(*cmd, timeout=60):
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False, errors="replace")
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return p.stdout
+
+
+def digest(path):
+    try:
+        # md5 because that is what dpkg records, see shipped()
+        return hashlib.md5(Path(path).read_bytes(), usedforsecurity=False).hexdigest()
+    except OSError:
+        return None
+
+
+def files(*patterns):
+    """Files under the patterns with their hash; a link with its target's name."""
+    out = {}
+    for pat in patterns:
+        for p in Path("/").glob(pat.lstrip("/")):
+            if p.is_symlink():
+                out[str(p)] = f"link:{os.readlink(p)}"
+            elif p.is_file():
+                out[str(p)] = digest(p)
+    return out
+
+
+def shipped():
+    """Hashes dpkg expects for packaged configuration files: an upgrade explains those."""
+    out = {}
+    for line in run("dpkg-query", "-W", "-f", "${Conffiles}\n").splitlines():
+        parts = line.split()
+        if len(parts) >= 2:
+            out[parts[0]] = parts[1]
+    return out
+
+
+# --- what is looked at: each returns {id: value} ------------------------------
+def accounts():
+    out = {}
+    for u in pwd.getpwall():
+        if u.pw_uid == 0 or not u.pw_shell.endswith(("nologin", "false", "sync")):
+            out[f"login user {u.pw_name}"] = f"uid {u.pw_uid}, {u.pw_shell}"
+    for line in Path("/etc/group").read_text().splitlines():
+        name, _, _, members = line.split(":")
+        if name in ADMIN_GROUPS:
+            out[f"group {name}"] = members
+    return out | files("/etc/sudoers", "/etc/sudoers.d/*")
+
+
+def access():
+    homes = {u.pw_dir for u in pwd.getpwall() if u.pw_dir not in ("/", "/nonexistent")}
+    return files("/etc/ssh/sshd_config", "/etc/ssh/sshd_config.d/*", "/etc/pam.d/*",
+                 *(f"{h}/.ssh/authorized_keys*" for h in homes))  # fmt: skip
+
+
+def preload():
+    return files("/etc/ld.so.preload", "/etc/ld.so.conf", "/etc/ld.so.conf.d/*")
+
+
+def autostart():
+    return files(
+        "/etc/systemd/system/**/*", "/etc/systemd/user/**/*", "/home/*/.config/systemd/user/**/*",
+        "/root/.config/systemd/user/**/*", "/etc/crontab", "/etc/cron.*/*", "/etc/anacrontab",
+        "/var/spool/cron/crontabs/*", "/etc/rc.local", "/etc/profile.d/*", "/etc/init.d/*",
+        "/etc/xdg/autostart/*", "/home/*/.config/autostart/*", "/etc/udev/rules.d/*",
+    )  # fmt: skip
+
+
+def listeners():
+    """TCP ports open beyond loopback."""
+    out = {}
+    for line in run("ss", "-H", "-tlnp").splitlines():
+        addr, port = line.split()[3].rsplit(":", 1)
+        host = addr.split("%")[0].strip("[]")
+        if host.startswith("127.") or host == "::1":
+            continue
+        prog = m.group(1) if (m := re.search(r'\(\("([^"]+)"', line)) else "?"
+        # tailscaled moves its own peer port at every start
+        name = "tailscaled" if prog == "tailscaled" and int(port) > 10000 else f"{prog} on port {port}"
+        out[name] = "reachable from the network"
+    return out
+
+
+def suid(fresh=False):
+    """Files with setuid or setgid rights. The walk takes a while: every few hours is enough."""
+    cache = STATE / "suid.json"
+    try:
+        if not fresh and time.time() - cache.stat().st_mtime < SUID_EVERY_S:
+            return json.loads(cache.read_text())
+    except (OSError, ValueError):
+        pass
+    out = {}
+    listing = run("nice", "-n19", "find", "/usr", "/opt", "/etc", "/home", "/root", "/srv", "/var/www", "/var/tmp",
+                  "-xdev", "-type", "f", "-perm", "/6000", "-printf", "%p\t%u:%g %m\n", timeout=280)  # fmt: skip
+    for line in listing.splitlines():
+        path, _, mode = line.partition("\t")
+        out[path] = mode
+    save("suid.json", out)
+    return out
+
+
+def containers():
+    ids = run("docker", "ps", "-aq").split()
+    out = {}
+    for c in json.loads(run("docker", "inspect", *ids) or "[]") if ids else []:
+        h = c["HostConfig"]
+        rights = [k for k, v in (("privileged", h.get("Privileged")), ("host network", h.get("NetworkMode") == "host"),
+                                 ("host processes", h.get("PidMode") == "host")) if v]  # fmt: skip
+        rights += sorted(f"+{x}" for x in h.get("CapAdd") or [])
+        rights += sorted(m["Source"] for m in c.get("Mounts", []) if m.get("Type") == "bind")
+        out[c["Name"].lstrip("/")] = f"{c['Config']['Image'].split('@')[0]}; {', '.join(rights) or 'no extra rights'}"
+    return out
+
+
+SNAPSHOT = {"accounts": accounts, "access": access, "preload": preload, "autostart": autostart,
+            "listeners": listeners, "suid": suid, "containers": containers}  # fmt: skip
+
+
+def snapshot(fresh=False):
+    return {cat: fn(fresh=True) if fresh and cat == "suid" else fn() for cat, fn in SNAPSHOT.items()}
+
+
+def processes():
+    """(programs by container, programs run from a temporary folder)"""
+    workshop = set(config()["workshop_users"])
+    listing = run("docker", "ps", "--no-trunc", "--format", "{{.ID}}\t{{.Names}}")
+    names = dict(line.split("\t") for line in listing.splitlines() if "\t" in line)
+    programs, temp = set(), set()
+    for d in Path("/proc").iterdir():
+        if not d.name.isdigit():
+            continue
+        try:
+            exe = os.readlink(d / "exe")
+            uid = d.stat().st_uid
+            group = (d / "cgroup").read_text()
+        except OSError:
+            continue  # a kernel thread, or gone already
+        try:
+            user = pwd.getpwuid(uid).pw_name
+        except KeyError:
+            user = str(uid)
+        box = next((n for i, n in names.items() if i in group), None)
+        bare = exe.removesuffix(" (deleted)")
+        if (bare.startswith(TEMP_DIRS) or exe.startswith("/memfd:")) and (box or user not in workshop):
+            temp.add(f"{bare} in " + (f"container {box}" if box else f"user {user}"))
+        if box:
+            programs.add(f"{box}: {bare}")
+    return programs, temp
+
+
+def networks():
+    nets = ["127.0.0.0/8", "::1/128"]
+    for n in config()["trusted_networks"]:
+        nets += ["0.0.0.0/0", "::/0"] if n == "any" else [n]
+    return [ipaddress.ip_network(n, strict=False) for n in nets]
+
+
+def strange_logins(log, trusted):
+    """SSH logins in a journal excerpt that came from none of the trusted networks."""
+    out = {}
+    for m in re.finditer(r"^(\S+).*Accepted (\S+) for (\S+) from (\S+)", log, re.M):
+        when, how, user, addr = m.groups()
+        try:
+            ip = ipaddress.ip_address(addr.split("%")[0])
+        except ValueError:
+            ip = None
+        if ip is None or not any(ip.version == n.version and ip in n for n in trusted):
+            out[f"{user} from {addr}"] = f"{how}, {when}"
+    return out
+
+
+def logins(since):
+    log = run("journalctl", "-u", "ssh", "--since", f"@{int(since)}", "-o", "short-iso", "--no-pager")
+    return strange_logins(log, networks())
+
+
+# --- comparing -----------------------------------------------------------------
+def differences(old, new, packaged):
+    """{id: what was added, changed or removed}"""
+    out = {}
+    for k, v in new.items():
+        plain = re.fullmatch(r"[0-9a-f]{32}", str(v))  # a bare hash says nothing to a reader
+        if (v is not None and packaged.get(k) == v) or old.get(k, "") == v:
+            continue
+        if k not in old:
+            out[k] = f"new: {k}" + ("" if plain else f" ({v})")
+        else:
+            out[k] = f"changed: {k}" + ("" if plain else f" ({old[k]} → {v})")
+    return out | {k: f"gone: {k}" for k in old if k not in new}
+
+
+def compare(base, now):
+    """{category: {id: difference}} of a snapshot against the baseline."""
+    packaged = shipped()
+    found = {}
+    for cat, new in now.items():
+        diff = differences(base.get(cat, {}), new, packaged)
+        if cat in GONE_IS_FINE:
+            diff = {k: d for k, d in diff.items() if not d.startswith("gone: ")}
+        found[cat] = diff
+    return found
+
+
+def survey(base, now, record=True):
+    """compare(), plus what needs a memory of the last look: processes, short-lived containers, logins."""
+    at = time.time()
+    found = compare(base, now)
+    # Builds, health checks and `docker run --rm` come and go: these count once two looks in a row saw them.
+    last = load("last.json", {"programs": [], "temp": [], "containers": {}, "at": at - 600})
+    boxes = now["containers"]
+    found["containers"] = {k: d for k, d in found["containers"].items() if last["containers"].get(k) == boxes[k]}
+    programs, temp = processes()
+    known = base.get("programs", {})
+    found["programs"] = {p: f"new: {p}" for p in sorted(programs) if p not in known and p in last["programs"]}
+    found["tempexec"] = {t: f"new: {t}" for t in sorted(temp) if t in last["temp"]}
+    # A login does not go away by itself: kept until someone accepts it.
+    seen = load("logins.json", {}) | logins(last["at"])
+    found["logins"] = {k: f"{k} ({v})" for k, v in seen.items()}
+    if record:
+        save("logins.json", seen)
+        save("last.json", {"programs": sorted(programs), "temp": sorted(temp), "containers": boxes, "at": at})
+    return found
+
+
+def notify(key, lines, level="", title="", impact="", action=""):
+    if not lines:
+        subprocess.run([NOTIFY, "ok", "--key", key, "--source", "host-watch"], check=False)
+        return
+    subprocess.run(
+        [NOTIFY, "send", "--level", level, "--key", key, "--title", title, "--impact", impact, "--action", action,
+         "--source", "host-watch"],
+        input="\n".join(lines[:200]) + "\n", text=True, check=False)  # fmt: skip
+
+
+def deploying():
+    try:
+        return time.time() - (STATE / "deploying").stat().st_mtime < DEPLOY_QUIET_S
+    except OSError:
+        return False
+
+
+def cmd_check(fresh=False):
+    """Report, and return what was found."""
+    base = load("baseline.json", None)
+    if base is None:
+        print("no baseline yet: host-watch accept --note '...'")
+        return {}
+    if deploying():
+        return load("unexplained.json", {})
+    found = survey(base, snapshot(fresh))
+    ask = f"Unless you just did this yourself: have {config()['admin_hint']} find out what made the change."
+    for cat, diff in found.items():
+        level, title, impact = CATEGORIES[cat]
+        notify(f"host-watch:{cat}", list(diff.values()), level, title, impact, ask)
+    return found
+
+
+def cmd_deploying():
+    if not deploying():  # a deploy started again right after a failed one keeps the first list
+        save("unexplained.json", cmd_check(fresh=True))
+    (STATE / "deploying").touch()
+
+
+def cmd_accept(note, deploy):
+    """Take the present state as the baseline; what gets accepted goes into accepted.log."""
+    old = load("baseline.json", None)
+    if deploy and old is not None and not (STATE / "deploying").exists():
+        sys.exit("host-watch: no `deploying` before this deploy, so its changes cannot be told from others. "
+                 "Look at `host-watch show`, then run `host-watch accept --note '...'`.")  # fmt: skip
+    old = old or {}
+    keep = load("unexplained.json", {}) if deploy else {}
+    new = snapshot(fresh=True)
+    taken = compare(old, new) if old else {}
+    programs = processes()[0]
+    taken["programs"] = {p: f"new: {p}" for p in sorted(programs) if old and p not in old.get("programs", {})}
+    if not deploy:
+        taken["logins"] = load("logins.json", {})
+        save("logins.json", {})
+        save("packages.json", load("packages-last.json", []))
+    new["programs"] = old.get("programs", {}) | dict.fromkeys(programs, "seen")
+    for cat, entries in new.items():  # what was unexplained before the deploy keeps its old entry
+        for k in keep.get(cat, {}):
+            entries.pop(k, None)
+            taken.get(cat, {}).pop(k, None)
+            if k in old.get(cat, {}):
+                entries[k] = old[cat][k]
+    save("baseline.json", new)
+    lines = {
+        cat: [str(d) if cat != "logins" else f"{k} ({d})" for k, d in diff.items()]
+        for cat, diff in taken.items()
+        if diff
+    }
+    with open(STATE / "accepted.log", "a", encoding="utf-8") as f:
+        f.write(json.dumps({"at": time.strftime("%F %T"), "note": note, "accepted": lines}, ensure_ascii=False) + "\n")
+    for name in ("deploying", "unexplained.json"):
+        (STATE / name).unlink(missing_ok=True)
+    for cat, diff in lines.items():
+        print(f"{cat}:", *diff[:20], sep="\n  ")
+    cmd_check()
+
+
+def changed_files(dpkg_v):
+    """Lines of `dpkg -V` for files whose content differs and that are not configuration."""
+    return [ln for ln in dpkg_v.splitlines() if len(ln) > 12 and ln[2] == "5" and ln[10] != "c"]
+
+
+def cmd_packages():
+    bad = changed_files(run("nice", "-n19", "ionice", "-c3", "dpkg", "-V", timeout=3 * 3600))
+    save("packages-last.json", bad)
+    accepted = load("packages.json", [])
+    new = [ln for ln in bad if ln not in accepted]
+    notify("host-watch:packages", new, "red", f"{len(new)} program file(s) differ from their package",
+           "A system program was replaced or damaged: a break-in, or a failing disk or SD card.",
+           f"Have {config()['admin_hint']} compare the files with their packages.")  # fmt: skip
+
+
+def cmd_show():
+    for cat, diff in survey(load("baseline.json", {}), snapshot(), record=False).items():
+        if diff:
+            print(f"{cat}:", *diff.values(), sep="\n  ")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for c in ("check", "packages", "deploying", "show"):
+        sub.add_parser(c)
+    p = sub.add_parser("accept")
+    p.add_argument("--note", default="", help="why the changes are fine")
+    p.add_argument("--deploy", action="store_true")
+    a = ap.parse_args()
+    if a.cmd == "accept" and not (a.deploy or a.note):
+        ap.error("accept needs --note")
+    os.umask(0o077)
+    STATE.mkdir(parents=True, exist_ok=True)
+    if a.cmd == "packages":  # runs for minutes and shares no state with the others, so it takes no lock
+        return cmd_packages()
+    with open(STATE / "lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if a.cmd == "accept":
+            cmd_accept(a.note or "deploy", a.deploy)
+        else:
+            {"check": cmd_check, "deploying": cmd_deploying, "show": cmd_show}[a.cmd]()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
