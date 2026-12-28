@@ -1,4 +1,6 @@
 ---
+# `just setup` installs these from the `ansible` package on PyPI. With Ansible Galaxy instead:
+# ansible-galaxy collection install -r requirements.yml -p .ansible/collections
 collections:
   - name: community.general
     version: ">=9.0.0"

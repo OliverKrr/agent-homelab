@@ -6,9 +6,21 @@ vault := "--vault-password-file .vaultpw"
 default:
     @just --list
 
-# Install the Ansible collections the roles use
+# Install the Ansible collections the roles use (from the `ansible` package on PyPI, not from Galaxy)
 setup:
-    ansible-galaxy collection install -r requirements.yml -p .ansible/collections
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+    uv pip install --quiet --no-deps --target "$tmp" ansible
+    dest=.ansible/collections/ansible_collections
+    # the third is a dependency of community.general
+    for c in ansible/posix community/general community/library_inventory_filtering_v1; do
+        test -f "$tmp/ansible_collections/$c/MANIFEST.json"
+        rm -rf "${dest:?}/$c" "$dest/${c/\//.}"-*.info
+        mkdir -p "$dest/${c%/*}"
+        cp -R "$tmp/ansible_collections/$c" "$dest/$c"
+        echo "installed ${c/\//.}"
+    done
 
 # Dry run of the whole playbook (or --tags <role>) with a diff of every change
 check *args:
