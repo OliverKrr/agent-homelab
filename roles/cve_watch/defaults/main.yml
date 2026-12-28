@@ -38,6 +38,9 @@ cve_watch_model: opus
 # A file on the host that already holds such a token, instead of cve_watch_claude_token: for a host where a sign-in
 # there writes it. Read as root at each run.
 cve_watch_claude_token_file: ""
+# A command called after each run, for your own record of what the runs cost: `HOOK cve-watch TRACE STARTED EXIT`, with
+# the run's stream-json file and its start in epoch seconds.
+cve_watch_run_hook: ""
 # What a reader of advisories must know and no scan shows: what is reachable from where, which features
 # are on. It is sent to the model, so keep names and addresses out. Empty: the list of published ports.
 cve_watch_exposure: ""

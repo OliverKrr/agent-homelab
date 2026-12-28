@@ -219,7 +219,7 @@ class CveWatch(unittest.TestCase):
             "STACK_DIR": str(self.dir / "stack"), "DIGEST_AT": "never", "BRIEFING": "on", "CLAUDE_USER": "cvewatch",
             "CLAUDE_BIN": str(self.dir / "bin/claude"), "CLAUDE_CHANNEL": "stable", "CLAUDE_MODEL": "opus",
             "AUTOFIX": "on", "AUTOFIX_MIN_AGE_H": "24", "AUTOFIX_SKIP": "", "PAUSE_UNITS": "",
-            "TOKEN_FILE": str(self.dir / "conf/claude-token"), "DECIDER_DIR": "", "DECIDER_ALIVE": "", "CHANGE_LOCK": "",
+            "TOKEN_FILE": str(self.dir / "conf/claude-token"), "DECIDER_DIR": "", "DECIDER_ALIVE": "", "CHANGE_LOCK": "", "RUN_HOOK": "",
             **changes,
         }  # fmt: skip
         (self.dir / "conf/cve-watch.conf").write_text("".join(f"{k}='{v}'\n" for k, v in conf.items()))
@@ -382,6 +382,18 @@ class CveWatch(unittest.TestCase):
                 self.assert_kept(out)
                 self.assertEqual(self.world["mails"][0]["level"], "orange")
                 self.assertIn("decided in the last 24 h", self.run_script("cve-autofix"))
+
+    def test_each_claude_run_is_told_to_the_hook(self):
+        hook = self.dir / "hook"
+        hook.write_text(f'#!/bin/sh\necho "$1 $2 $4" >> {self.dir}/runs\nexit 1\n')
+        hook.chmod(0o755)
+        self.configure(RUN_HOOK=str(hook))
+        self.scan()
+        self.run_script("cve-autofix")
+        self.assertEqual(
+            (self.dir / "runs").read_text(), f"cve-watch {self.dir}/state/autofix-trace-web.jsonl 0\n"
+        )
+        self.assertEqual(self.running("web"), "sha256:web2")
 
     def test_failed_review_run_is_a_hold(self):
         self.scan()
