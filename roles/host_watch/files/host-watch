@@ -77,10 +77,15 @@ def config():
     return json.loads(CONF.read_text())
 
 
-def run(*cmd, timeout=60):
+def run(*cmd, timeout=60, must_finish=False):
+    """The output; "" when the program is missing or too slow. must_finish: too slow raises instead."""
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False, errors="replace")
-    except (OSError, subprocess.TimeoutExpired):
+    except subprocess.TimeoutExpired:
+        if must_finish:
+            raise
+        return ""
+    except OSError:
         return ""
     return p.stdout
 
@@ -150,7 +155,7 @@ def autostart():
 def listeners():
     """TCP ports open beyond loopback."""
     out = {}
-    for line in run("ss", "-H", "-tlnp").splitlines():
+    for line in run("ss", "-H", "-tlnp", must_finish=True).splitlines():
         addr, port = line.split()[3].rsplit(":", 1)
         host = addr.split("%")[0].strip("[]")
         if host.startswith("127.") or host == "::1":
@@ -172,7 +177,7 @@ def suid(fresh=False):
         pass
     out = {}
     listing = run("nice", "-n19", "find", "/usr", "/opt", "/etc", "/home", "/root", "/srv", "/var/www", "/var/tmp",
-                  "-xdev", "-type", "f", "-perm", "/6000", "-printf", "%p\t%u:%g %m\n", timeout=280)  # fmt: skip
+                  "-xdev", "-type", "f", "-perm", "/6000", "-printf", "%p\t%u:%g %m\n", timeout=280, must_finish=True)  # fmt: skip
     for line in listing.splitlines():
         path, _, mode = line.partition("\t")
         out[path] = mode
@@ -181,9 +186,9 @@ def suid(fresh=False):
 
 
 def containers():
-    ids = run("docker", "ps", "-aq").split()
+    ids = run("docker", "ps", "-aq", must_finish=True).split()
     out = {}
-    for c in json.loads(run("docker", "inspect", *ids) or "[]") if ids else []:
+    for c in json.loads(run("docker", "inspect", *ids, must_finish=True) or "[]") if ids else []:
         h = c["HostConfig"]
         rights = [k for k, v in (("privileged", h.get("Privileged")), ("host network", h.get("NetworkMode") == "host"),
                                  ("host processes", h.get("PidMode") == "host")) if v]  # fmt: skip
@@ -198,7 +203,20 @@ SNAPSHOT = {"accounts": accounts, "access": access, "preload": preload, "autosta
 
 
 def snapshot(fresh=False):
-    return {cat: fn(fresh=True) if fresh and cat == "suid" else fn() for cat, fn in SNAPSHOT.items()}
+    """The present state. A list that did not finish on a busy host is no empty list: the last one stands."""
+    out = {}
+    for cat, fn in SNAPSHOT.items():
+        try:
+            out[cat] = fn(fresh=True) if fresh and cat == "suid" else fn()
+        except subprocess.TimeoutExpired:
+            known = load("suid.json", None) if cat == "suid" else None
+            if known is None:
+                known = load("baseline.json", {}).get(cat)
+            if known is None:
+                sys.exit(f"host-watch: listing {cat} took too long and there is no earlier list; try again later")
+            print(f"host-watch: listing {cat} took too long, using the last list", file=sys.stderr)
+            out[cat] = known
+    return out
 
 
 def processes():

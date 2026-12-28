@@ -5,6 +5,7 @@ import importlib.util
 import ipaddress
 import os
 import pathlib
+import subprocess
 import tempfile
 import unittest
 
@@ -24,6 +25,7 @@ class HostWatch(unittest.TestCase):
         self.host = {cat: {} for cat in hw.SNAPSHOT}  # the pretend host
         self.programs, self.temp, self.strangers, self.packaged = set(), set(), {}, {}
         self.sent = {}
+        self.real_snapshot = hw.snapshot
         hw.snapshot = lambda fresh=False: {c: dict(v) for c, v in self.host.items()}
         hw.processes = lambda: (set(self.programs), set(self.temp))
         hw.logins = lambda since: dict(self.strangers)
@@ -93,6 +95,32 @@ class HostWatch(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.hw.cmd_accept("deploy", deploy=True)
         self.assertIn("accounts", self.check())
+
+    def test_a_list_that_did_not_finish_keeps_the_known_one(self):
+        def too_slow(*_a, **_k):
+            raise subprocess.TimeoutExpired("find", 280)
+
+        self.hw.SNAPSHOT = {cat: (lambda c=cat, **_k: dict(self.host[c])) for cat in self.host}
+        self.hw.snapshot = self.real_snapshot
+        self.host["suid"]["/usr/bin/su"] = "root:root 4755"
+        self.host["listeners"]["sshd on port 22"] = "reachable from the network"
+        self.hw.cmd_accept("base", deploy=False)
+        self.hw.SNAPSHOT |= {"suid": too_slow, "listeners": too_slow}
+        self.hw.cmd_deploying()
+        self.hw.cmd_accept("deploy", deploy=True)
+        base = self.hw.load("baseline.json", {})
+        self.assertEqual(base["suid"], self.host["suid"])
+        self.assertEqual(base["listeners"], self.host["listeners"])
+        self.assertEqual(self.check(), {})
+        (self.hw.STATE / "baseline.json").unlink()
+        with self.assertRaises(SystemExit):
+            self.hw.cmd_accept("first", deploy=True)
+
+    def test_run_tells_too_slow_from_missing(self):
+        self.assertEqual(self.hw.run("sleep", "5", timeout=0.1), "")
+        self.assertEqual(self.hw.run("no-such-program", must_finish=True), "")
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.hw.run("sleep", "5", timeout=0.1, must_finish=True)
 
     def test_short_lived_things_need_two_looks(self):
         self.host["containers"]["tmp1"] = "alpine; no extra rights"
