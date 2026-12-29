@@ -11,10 +11,10 @@
 #
 # Trivy is pinned by version and checksum (trivy_<version>_checksums.txt on its GitHub release). Take
 # a release that is at least a few days old, and change all three values together.
-cve_watch_trivy_version: "0.76.2"
+cve_watch_trivy_version: "0.77.0"
 cve_watch_trivy_sha256:
-  amd64: "7edaf64c8a2a0ae02137f776c6e56adf285fc36ec76b045274afdc462f20f092"
-  arm64: "0c576cd78352a2084435d393ea31565a3637cc129dd052c422f1e72fd678ee76"
+  amd64: "3f33e06f2c6b6b287de5b5dcfd0d901d0f58d96551bd7cb6d461ad17792e7d77"
+  arm64: "f09233ab6d8cd95cf11182f90e87a05f2d0962154201b1fef8345fbb23048ee5"
 
 # Trivy's vulnerability database is rebuilt every 6 hours. The first scan downloads it (and, for Java
 # images, a ~1 GB one) into /var/cache/trivy.

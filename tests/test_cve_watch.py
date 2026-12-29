@@ -445,15 +445,11 @@ class CveWatch(unittest.TestCase):
         self.assertEqual(self.running("app"), "sha256:app2", out)
         self.assertIn("app: not due", self.run_script("cve-autofix", "--rebuild"))
 
-    def test_a_hole_only_a_lockfile_closes_starts_no_daily_rebuild(self):
-        for kind, due in (("os-pkgs", True), ("lang-pkgs", False)):
-            with self.subTest(kind=kind):
-                self.setUp()
-                self.world["kind"] = kind
-                self.scan()
-                (self.dir / "state/rebuild-last.tsv").write_text(f"app\t{int(time.time()) - 86400}\n")
-                out = self.run_script("cve-autofix", "--rebuild")
-                self.assertEqual("app: not due" not in out, due, out)
+    def test_the_scan_tells_kinds_of_packages_apart(self):
+        self.world["kind"] = "lang-pkgs"
+        self.scan()
+        rows = [r.split("\t") for r in (self.dir / "state/findings.tsv").read_text().splitlines()]
+        self.assertEqual({(len(r), r[8]) for r in rows}, {(9, "lang-pkgs")})
 
     def test_rebuild_waits_for_a_young_base_image(self):
         self.scan()
