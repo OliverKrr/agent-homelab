@@ -19,6 +19,12 @@ notify_hc_alias:
   "unattended-upgrades watchdog": unattended-upgrades
   "claude-code update": claude-update
 notify_heartbeat_check: "host-heartbeat"
+# Checks that need you at once: {check name: what to do}. They are mailed as red instead of orange.
+notify_hc_red: {}
+# A second host: give it only the ping URL of its own check (in secrets.yml) and no API key, and let the first
+# host, which has the key, report when the pings stop. The label tells the two apart in the subject.
+notify_heartbeat_url: ""
+notify_host_label: ""
 # Who an alert tells you to ask when something needs a look.
 notify_admin_hint: "your admin agent"
 # Restart loops of these units get this advice instead: {unit name without ".service": "what to do"}.

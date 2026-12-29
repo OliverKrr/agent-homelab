@@ -32,6 +32,8 @@ Config: /etc/host-notify.json (written by the notify role):
     watch_units   systemd unit patterns checked for restart loops
     hc_alias      {healthchecks.io check name: host-notify key} for jobs that also report here
     heartbeat     name of the healthchecks.io check that proves this host and its notifier are alive
+    hc_red        {healthchecks.io check name: what to do} for checks that need you at once (red, not orange)
+    label         short name of this host for the subject, when several hosts mail you
     admin_hint    who to ask when something needs a look ("your admin agent", "the on-call person")
     tracker_dir   the tracker's directory; empty: no tracker
     tracker_url   its page, added to the footer of every mail
@@ -91,7 +93,8 @@ TRACKER_ALIVE_S = 15 * 60
 def conf() -> dict:
     c = {"to": "root", "home_tz": "UTC", "tz_file": "", "digest_hour": 7, "watch_units": [],
          "hc_alias": {}, "heartbeat": "host-heartbeat", "admin_hint": "your admin agent",
-         "tracker_dir": "", "tracker_url": "", "restart_actions": {}, "restart_hold_file": ""}
+         "tracker_dir": "", "tracker_url": "", "restart_actions": {}, "restart_hold_file": "",
+         "hc_red": {}, "label": ""}
     try:
         c |= json.loads(CONF.read_text())
     except FileNotFoundError:
@@ -237,6 +240,8 @@ def compose(items: list[dict], c: dict, digest: bool = False, period: str = "dai
     else:
         subject = f"{emoji} {word} · {len(items)} problems at once: {items[0]['title']}"
         headline = f"{len(items)} problems at once"
+    if c.get("label") and not digest:  # the digest names the host already
+        subject = subject.replace(" · ", f" · {c['label']} · ", 1)
 
     # plain text: same structure, readable in any client
     pt = [f"{emoji} {word.upper()}: {headline}", ""]
@@ -438,12 +443,14 @@ def silent_too_long(ch: dict) -> bool:
 def cmd_hc_poll(a: argparse.Namespace, c: dict) -> None:
     """healthchecks.io stays the dead-man switch for the host as a whole (the heartbeat, the only
     check that mails directly); every other check is read here and reported through host-notify,
-    bundled and deduplicated like everything else."""
+    bundled and deduplicated like everything else. Without an API key only the heartbeat is pinged: the
+    way for a second host, whose heartbeat the first one reads and reports."""
     check_restart_loops(c)  # first: it needs no network
     check_tracker(c)
     try:
         key = HC_KEY.read_text().strip()
     except FileNotFoundError:
+        ping_heartbeat()
         return
     heartbeat, alias = c["heartbeat"], c["hc_alias"]
     checks = hc_call(key, "GET", f"{HC_API}/checks/")["checks"]
@@ -481,17 +488,21 @@ def cmd_hc_poll(a: argparse.Namespace, c: dict) -> None:
                 continue
             plan = f"cron '{ch['schedule']}' {ch.get('tz', '')}" if ch.get("schedule") else f"every {ago(ch.get('timeout', 0))}"
             last = ch.get("last_ping") or "never"
+            urgent = c["hc_red"].get(ch["name"])
             ns = argparse.Namespace(
-                level="orange", key=k, title=f"{ch['name']} failed or is late (healthchecks.io)",
+                level="red" if urgent else "orange", key=k, title=f"{ch['name']} failed or is late (healthchecks.io)",
                 impact="The job behind this check reported a failure or did not report in time.",
-                action=f"None for now. If it is still late tomorrow, ask {c['admin_hint']} to look at it.",
+                action=urgent or f"None for now. If it is still late tomorrow, ask {c['admin_hint']} to look at it.",
                 status=f"Expected {plan}, grace {ago(ch['grace'])}; last ping {last}",
                 source="healthchecks.io", now=False, after=1)
             sys.stdin = open(os.devnull)
             cmd_send(ns, c)
         elif ch["status"] in ("up", "paused", "new"):
             cmd_ok(argparse.Namespace(key=k, note="", source="healthchecks.io"), c)
-    # last: the heartbeat proves this whole path ran
+    ping_heartbeat()  # last: it proves this whole path ran
+
+
+def ping_heartbeat() -> None:
     try:
         url = HC_HEARTBEAT.read_text().strip()
         urllib.request.urlopen(url, timeout=15).read()

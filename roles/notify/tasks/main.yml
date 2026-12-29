@@ -71,9 +71,30 @@
     content: "{{ {'to': alert_email_to, 'home_tz': notify_home_tz, 'tz_file': notify_tz_file,
                  'digest_hour': notify_digest_hour, 'watch_units': notify_watch_units,
                  'hc_alias': notify_hc_alias, 'heartbeat': notify_heartbeat_check,
+                 'hc_red': notify_hc_red, 'label': notify_host_label,
                  'admin_hint': notify_admin_hint, 'restart_actions': notify_restart_actions,
                  'restart_hold_file': notify_restart_hold_file, 'tracker_dir': notify_tracker_dir,
                  'tracker_url': notify_tracker_url} | to_nice_json }}\n"
+
+- name: Create the heartbeat's folder
+  when: notify_heartbeat_url | length > 0
+  ansible.builtin.file:
+    path: /etc/healthchecks
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Write the heartbeat's ping URL
+  when: notify_heartbeat_url | length > 0
+  ansible.builtin.copy:
+    dest: /etc/healthchecks/heartbeat-url
+    content: "{{ notify_heartbeat_url }}\n"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  diff: false
 
 # digest: hourly, sends once at notify_digest_hour local time; hc: every 5 min, also flushes anything
 # a crashed run left queued.

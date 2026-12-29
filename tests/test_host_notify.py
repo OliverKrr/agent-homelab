@@ -202,6 +202,36 @@ class HostNotify(unittest.TestCase):
         self.assertEqual(poll(), 1)
         self.assertIn("Call Sam.", self.sent[0][1])
 
+    def poll(self, checks=None, **conf):
+        """One hc_poll; without checks there is no API key. Returns the URLs that were pinged."""
+        hn, pinged = self.hn, []
+        hn.HC_KEY, hn.HC_HEARTBEAT = self.tmp / "api-key", self.tmp / "heartbeat-url"
+        hn.HC_HEARTBEAT.write_text("https://ping.example/me\n")
+        if checks is not None:
+            hn.HC_KEY.write_text("k")
+        self.patch(mock.patch.object(hn, "hc_call", lambda *_a: {"checks": checks}))
+        self.patch(mock.patch.object(hn.urllib.request, "urlopen", lambda u, **_k: pinged.append(u) or io.BytesIO()))
+        hn.cmd_hc_poll(argparse.Namespace(seed=False), {**hn.conf(), **conf})
+        hn.cmd_flush({**hn.conf(), **conf})
+        return pinged
+
+    def test_a_second_host_without_api_key_still_pings_its_heartbeat(self):
+        self.assertEqual(self.poll(), ["https://ping.example/me"])
+
+    def test_a_check_marked_red_says_what_to_do(self):
+        late = {"status": "down", "timeout": 600, "grace": 60, "last_ping": "2026-01-01T00:00:00+00:00"}
+        beat = {"name": "host-heartbeat", "status": "up", "channels": "x"}
+        self.poll([beat, {**late, "name": "second-host"}, {**late, "name": "job"}], hc_red={"second-host": "Unlock it."})
+        subject, text = self.sent[0]
+        self.assertTrue(subject.startswith("🔴"))
+        self.assertIn("🔴 second-host failed or is late (healthchecks.io)  →  Unlock it.", text)
+        self.assertIn("🟠 job failed", text)
+
+    def test_the_label_names_the_host_in_the_subject(self):
+        item = {"level": "red", "key": "k", "title": "Down", "ts": self.clock}
+        self.assertEqual(self.hn.compose([item], {**self.hn.conf(), "label": "attic"})[0], "🔴 Action needed · attic · Down")
+        self.assertEqual(self.hn.compose([item], self.hn.conf())[0], "🔴 Action needed · Down")
+
 
 if __name__ == "__main__":
     unittest.main()
