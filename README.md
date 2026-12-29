@@ -177,6 +177,11 @@ example trip included).
 The setup behind this blueprint also runs tools of my own, from CLIs for agents to self-hosted services:
 see [my other projects](https://github.com/OliverKrr#projects).
 
+## Support
+
+This blueprint is free. If it is useful to you, you can
+[leave a tip on Ko-fi](https://ko-fi.com/oliverkrr). It is optional and unlocks nothing.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
