@@ -49,6 +49,7 @@
         content: |
           # Managed by agent-homelab (Ansible)
           IDLE_MIN={{ memory_reset_idle_min }}
+          KEEP_OPEN={{ monitoring_keep_open_sessions | bool | ternary(1, 0) }}
           BROWSER_IDLE_MIN={{ browser_idle_close_min }}
 
     - name: Nightly restart of idle servers and browsers

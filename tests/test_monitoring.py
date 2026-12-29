@@ -182,6 +182,28 @@ cat {t}/ss-$port 2>/dev/null; true""")
         self.assertIn("Why: swap 99% full.", (self.tmp / "mail").read_text())
         self.assertEqual(self.run_script("guard"), ["--user -M ann@ stop chromium-desk"])  # no second mail
 
+    def keep_open(self, *open_pids):
+        t = self.tmp
+        self.conf(AGENTS=t / "agents", BROWSERS=t / "browsers", PROC=t / "proc", CGROUP=t / "cg", KEEP_OPEN=1)
+        self.stub("pgrep", f'case " {" ".join(open_pids)} " in *" $2 "*) echo 99 ;; *) exit 1 ;; esac')
+
+    def test_nightly_keeps_a_server_with_an_open_session(self):
+        self.keep_open("1")
+        calls = self.run_script("nightly")
+        self.assertNotIn("restart big.service", calls)
+        self.assertIn("restart small.service", calls)
+        self.assertIn("--user -M ann@ stop chromium-desk", calls)  # its browser is idle all the same
+
+    def test_guard_takes_an_open_session_only_when_nothing_else_is_left(self):
+        self.keep_open("1", "2")
+        first = [self.run_script("guard")[0] for _ in range(3)]
+        self.assertEqual(first, ["--user -M ann@ stop chromium-desk", "stop chromium-hidden", "restart big.service"])
+
+    def test_status_names_an_open_session(self):
+        self.keep_open("1")
+        self.assertEqual(self.run_script("status"), [])
+        self.assertRegex(self.out, r"big.service +big +500 +yes, session open")
+
     def test_guard_does_nothing_without_a_shortage(self):
         self.short(False)
         self.assertEqual(self.run_script("guard"), [])

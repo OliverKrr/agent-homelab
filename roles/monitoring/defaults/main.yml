@@ -22,4 +22,8 @@ monitoring_memory_reset: true
 monitoring_memory_reset_hour: 6    # after the 04:15 Claude Code update
 # A server is idle when no session transcript was written for this long.
 memory_reset_idle_min: 30
+# true: leave a server alone while a session is open on it, however idle. For servers started with
+# --no-create-session-in-dir, which archive their sessions when they stop. Under memory pressure such a
+# server is still restarted once nothing else can give memory back.
+monitoring_keep_open_sessions: false
 browser_idle_close_min: 30

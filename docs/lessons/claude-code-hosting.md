@@ -88,6 +88,10 @@ nothing: it respawns every open session with `--resume`. Restart them nightly wh
 transcript written for a while), and the largest idle one under memory pressure. Measure anon plus
 swap from `memory.stat`; `memory.current` includes page cache.
 
+A server started with `--no-create-session-in-dir` opens no session until you start one, which saves
+the memory of an unused one. But it archives its sessions when it stops, so a restart is no longer
+free: set `monitoring_keep_open_sessions: true`, which restarts only servers without an open session.
+
 In the blueprint: `claude-memory-reset` in the `monitoring` role.
 
 ## DevTools on a browser shared with another user exposes that user's files

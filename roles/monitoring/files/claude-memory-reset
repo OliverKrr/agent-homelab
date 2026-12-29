@@ -11,6 +11,10 @@
 # --resume at start, with fresh memory. "Idle" means no transcript write for IDLE_MIN minutes; a
 # running turn writes on every message, so a busy session is never cut off.
 #
+# With KEEP_OPEN=1 (monitoring_keep_open_sessions) a server with a session open is not restarted,
+# however idle: a server started with --no-create-session-in-dir archives its sessions when it stops.
+# Only guard still takes such a server, and only when nothing else is left to give memory back.
+#
 # Browsers start on demand (chromium-<name>-cdp.socket, agent_browser role) and are closed, not
 # restarted: by browser-idle once no client has sent a DevTools command and they used little CPU
 # for BROWSER_IDLE_MIN minutes (little CPU: a person may be signing in over VNC), and by
@@ -30,6 +34,7 @@ set -u
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 MODE=${1:-status}
 IDLE_MIN=30
+KEEP_OPEN=0
 LOG=/var/log/claude-memory-reset.log
 STATE=/var/lib/claude-memory-reset
 AGENTS=/etc/claude-agents/agents.d
@@ -85,15 +90,23 @@ server_idle() {
   [ -z "$(find "$dir" -name '*.jsonl' -mmin -"$IDLE_MIN" -print -quit)" ]
 }
 
-# Candidates, one per line: "<unit>|<label>|<idle 0/1>". A browser is idle unless a busy server
-# drives it (cdp_port column).
+# Sessions are child processes of the server.
+session_open() {
+  local pid
+  pid=$(systemctl show -p MainPID --value "$1")
+  [ "${pid:-0}" -gt 0 ] && pgrep -P "$pid" >/dev/null
+}
+
+# Candidates, one per line: "<unit>|<label>|<idle>": 0 busy, 1 idle, 2 idle with a session open that
+# KEEP_OPEN protects. A browser is idle unless a busy server drives it (cdp_port column).
 declare -A port_busy=()
 servers=()
 while read -r name user unit _ workdir cfg cdp; do
   [ -n "$name" ] || continue
   systemctl is-active -q "$unit" || continue
   if server_idle "$unit" "$user" "$workdir" "$cfg"; then
-    servers+=("$unit|$name|1")
+    if [ "$KEEP_OPEN" = 1 ] && session_open "$unit"; then servers+=("$unit|$name|2")
+    else servers+=("$unit|$name|1"); fi
   else
     servers+=("$unit|$name|0")
     [ "$cdp" != - ] && port_busy[$cdp]=1
@@ -150,7 +163,7 @@ case "$MODE" in
     printf '%-32s %-20s %8s  %s\n' UNIT LABEL MIB IDLE
     for s in "${all[@]}"; do
       IFS='|' read -r unit label idle <<< "$s"
-      printf '%-32s %-20s %8s  %s\n' "$unit" "$label" "$(unit_mib "$unit")" "$([ "$idle" = 1 ] && echo yes || echo no)"
+      printf '%-32s %-20s %8s  %s\n' "$unit" "$label" "$(unit_mib "$unit")" "$(case "$idle" in 1) echo yes ;; 2) echo "yes, session open" ;; *) echo no ;; esac)"
     done
     free -m ;;
 
@@ -158,6 +171,7 @@ case "$MODE" in
     for s in "${all[@]}"; do
       IFS='|' read -r unit label idle <<< "$s"
       if [ "$idle" = 1 ]; then reset_unit "$unit" "$label" "$(unit_mib "$unit")"
+      elif [ "$idle" = 2 ]; then log "skipped $unit ($label): session open"
       else log "skipped $unit ($label): session active"; fi
     done ;;
 
@@ -166,12 +180,15 @@ case "$MODE" in
     mkdir -p "$STATE"
     now=$(date +%s)
     best="" best_mib=0
-    for s in "${all[@]}"; do
-      IFS='|' read -r unit label idle <<< "$s"
-      [ "$idle" = 1 ] || continue
-      [ $((now - $(cat "$STATE/guard-$unit" 2>/dev/null || echo 0))) -ge "$GUARD_REST" ] || continue
-      mib=$(unit_mib "$unit")
-      [ "$mib" -gt "$best_mib" ] && { best=$s; best_mib=$mib; }
+    for want in 1 2; do
+      for s in "${all[@]}"; do
+        IFS='|' read -r unit label idle <<< "$s"
+        [ "$idle" = "$want" ] || continue
+        [ $((now - $(cat "$STATE/guard-$unit" 2>/dev/null || echo 0))) -ge "$GUARD_REST" ] || continue
+        mib=$(unit_mib "$unit")
+        [ "$mib" -gt "$best_mib" ] && { best=$s; best_mib=$mib; }
+      done
+      [ -z "$best" ] || break
     done
     if [ -z "$best" ]; then
       log "memory pressure ($reason) but nothing idle to restart"
@@ -179,6 +196,8 @@ case "$MODE" in
     fi
     IFS='|' read -r unit label idle <<< "$best"
     before=$(free -m)
+    note="Open sessions resume by themselves" impact="Nothing lost: open sessions resume"
+    [ "$idle" != 2 ] || note="Its open session was archived, as nothing else was left to restart" impact="An idle session was archived"
     log "memory pressure ($reason)"
     reset_unit "$unit" "$label" "$best_mib"
     echo "$now" > "$STATE/guard-$unit"
@@ -187,12 +206,12 @@ case "$MODE" in
       {
         echo "Memory pressure: restarted or closed ${unit} (${label}, ${best_mib} MiB anon+swap), which was idle."
         echo "Why: ${reason}."
-        echo "Open sessions resume by themselves, and a browser starts again on its next use. ${LOG} has every restart."
+        echo "${note}, and a browser starts again on its next use. ${LOG} has every restart."
         echo; echo "-- before --"; echo "$before"
         echo; echo "-- now --"; sleep 20; "$BASH" "$0" status
       } | host-notify send --level green --key memory-guard --source claude-memory-reset \
           --title "Memory pressure: restarted idle ${label}" \
-          --impact "Nothing lost: open sessions resume and browsers start again on their next use." \
+          --impact "${impact} and browsers start again on their next use." \
           --action "None." && echo "$now" > "$STATE/last-mail"
     fi ;;
 
