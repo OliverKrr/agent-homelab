@@ -51,6 +51,7 @@ What you get:
   match, and an autofix updates one Compose service at a time, only when the image is Docker Hub's
   own and at least 24 hours old, Trivy sees a fix and nothing worse, a second Claude run finds no
   sign of a bad release, and the healthcheck passes. Otherwise the old image stays or comes back.
+  A program of your own may decide when a checked fix goes in; if it falls silent, the fix goes in anyway.
 - **An alarm for changes nobody ordered.** Every 5 minutes `host-watch` compares login users, sudo
   rights, SSH keys, units, cron jobs, open ports, setuid programs and container rights with an
   accepted baseline, and reports programs run from `/tmp` and SSH logins from unknown networks.
