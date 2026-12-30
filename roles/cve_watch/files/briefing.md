@@ -19,6 +19,8 @@ Use WebFetch for pages and WebSearch to find recent coverage:
 - CISA Known Exploited Vulnerabilities: the entries added in the last 7 days are below, already
   fetched; match vendor and product against the inventory. Do not fetch the feed.
 - The GitHub advisory database and the oss-security list for anything critical in the inventory.
+- WordPress plugins and themes, listed with their versions: one or two WebSearches for this week's plugin
+  vulnerabilities (the Wordfence, Patchstack and WPScan databases), matched against the list. Not one per plugin.
 - One WebSearch "<component> vulnerability" for each part that the exposure notes call reachable from
   the internet, and for the kernel, OpenSSH, Docker Engine and Claude Code.
 
@@ -42,7 +44,14 @@ stop reading a page once it has answered the question.
 - When the fix arrives through one of the pulled compose services listed below, set `"service"` to that
   service's name exactly as listed and `"fixed_version"` to the vendor's first fixed version. An
   automatic updater may then check the newer image on its own; your item only makes it look. Leave
-  both null for anything else.
+  both null for anything else, except the next point.
+- When the fix is an update of the host itself, set `"host_package"`: `"kernel"`, or the exact name of the Debian
+  package. Set `"fixed_version"` to what the installed version is compared with: for the kernel the first fixed
+  upstream release of the running series (`6.12.80`), for a package the distribution's own fixed package version
+  (`1:10.0p1-7+deb13u3`). Null while it is unknown; never guess. Such an advisory is followed until the
+  update is installed.
+- For each advisory listed as open on the host without a known fixed version, look the version up. If you find it,
+  return the item again with the same id, `"host_package"` and the version.
 
 ## Output
 
@@ -62,6 +71,7 @@ json block and nothing after it:
       "fix": "nginx 1.30.7; nginx:stable already carries it",
       "service": "web",
       "fixed_version": "1.30.7",
+      "host_package": null,
       "source": "https://..."
     }
   ],

@@ -81,6 +81,14 @@
     group: root
     mode: "0600"
 
+- name: Write the list of accepted findings
+  ansible.builtin.template:
+    src: accepted.tsv.j2
+    dest: /etc/cve-watch/accepted.tsv
+    owner: root
+    group: root
+    mode: "0600"
+
 - name: Install the library, the service lister and the prompts
   ansible.builtin.copy:
     src: "{{ item.name }}"

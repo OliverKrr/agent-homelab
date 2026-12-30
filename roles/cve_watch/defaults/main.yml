@@ -21,9 +21,16 @@ cve_watch_trivy_sha256:
 cve_watch_scan_hours: "5,11,17,23"
 cve_watch_digest_at: "705"          # weekday (1 = Monday) and hour of the scan that mails the digest
 
-# Binaries outside containers to scan too: Trivy reads the module list a Go or Rust binary embeds.
+# Programs outside containers to scan too: a Go or Rust binary (Trivy reads the module list it embeds), or a
+# directory with installed npm or Python packages. Meant for what you pin by hand, which nothing else watches.
 #   - { name: mytool, path: /usr/local/bin/mytool, hint: "bump mytool_version and deploy" }
 cve_watch_binaries: []
+
+# Findings you looked at and accept, each with a reason and an end: they are neither mailed nor counted, and come back
+# after `until`. `image` (or the path of a binary above), `path` (the file inside the image) and `id` take wildcards; the
+# columns 6, 10 and 2 of findings.tsv show what to write. Keep `path` narrow, since it also hides new findings there.
+#   - { image: "postgres:*", path: usr/local/bin/gosu, until: "2027-06-30", reason: "only switches the user at the start" }
+cve_watch_accepted: []
 
 # The Compose project's directory (where its docker-compose.yml lives). Empty: scan only, since the
 # watch then cannot tell a pulled service from one built from source.
@@ -55,6 +62,9 @@ cve_watch_autofix_min_age_hours: 24
 cve_watch_autofix_skip: []
 # Unit pattern that pauses autofix while active, for a host that deploys to itself, e.g. "deploy-*".
 cve_watch_autofix_pause_units: ""
+# A command called after a service got a new image: `HOOK SERVICE IMAGE:TAG`. For containers outside the Compose project
+# that run the same image and should follow. Its failure is logged and changes nothing.
+cve_watch_swapped_hook: ""
 # A lock file (flock) that your other programs hold while they change the stack; autofix takes it for each swap.
 cve_watch_change_lock: ""
 # A program of yours that decides when a verified fix goes in (order, record, collisions with other changes). Empty:

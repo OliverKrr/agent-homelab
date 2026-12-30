@@ -1,0 +1,3 @@
+{% for a in cve_watch_accepted %}
+{{ [a.image, a.path, a.id | default('*'), a.until, a.reason] | join('\t') }}
+{% endfor %}

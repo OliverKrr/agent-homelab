@@ -113,7 +113,7 @@ def curl():
 
 def trivy():
     found = world["images"].get(args[-1], world).get("cves", [])
-    print(json.dumps({"Results": [{"Class": world.get("kind", "os-pkgs"), "Vulnerabilities": [
+    print(json.dumps({"Results": [{"Class": world.get("kind", "os-pkgs"), "Target": world.get("target", ""), "Vulnerabilities": [
         {"Severity": s, "VulnerabilityID": i, "PkgName": p, "InstalledVersion": "1", "FixedVersion": "2",
          "Title": "a title"} for s, i, p in found]}]}))
 
@@ -142,6 +142,28 @@ def getent():
     print("x:x:1:1::/tmp:/bin/sh")
 
 
+def uname():
+    print({"-r": world.get("kernel", "6.12.70+deb13-amd64")}.get(args[0], "Linux"))
+
+
+def dpkg_query():
+    installed = world.get("installed", {})
+    if args[-1] == "linux-image-*":
+        print("ii  linux-image-6.12.70+deb13-amd64\nii  linux-image-amd64\nun  linux-image-cloud-amd64")
+    elif args[-1] in installed:
+        print("ii " + installed[args[-1]])
+    else:
+        sys.exit(1)
+
+
+def apt_cache():
+    print(f"{args[-1]}:\n  Installed: x\n  Candidate: " + world.get("offered", {}).get(args[-1], "(none)"))
+
+
+def hook():
+    log("followed", args)
+
+
 def systemd_run():
     log("started", args[-1].rsplit("/", 1)[1])
 
@@ -149,19 +171,21 @@ def systemd_run():
 globals().get(me.replace("-", "_"), lambda: None)()
 """
 NAMES = ["docker", "curl", "trivy", "claude", "host-notify", "runuser", "getent", "systemd-run", "systemctl",
-         "chown", "npm", "sleep"]  # fmt: skip
+         "chown", "npm", "sleep", "uname", "dpkg-query", "apt-cache", "hook"]  # fmt: skip
 HUB = "https://hub.docker.com/v2/namespaces/library/repositories/{}/tags/{}"
-APPLY = (
-    'Fine.\n```json\n{"decision": "apply", "fix_confirmed": true, "fixed_ids": ["CVE-1", "CVE-9"], "reason": "ok"}\n```'
-)
+APPLY = 'Fine.\n```json\n{"decision": "apply", "fix_confirmed": true, "fixed_ids": ["CVE-1", "CVE-9"], "reason": "ok"}\n```'
 HOLD = APPLY.replace('"apply"', '"hold"')
 
 
 def pushed(hours: int) -> str:
-    return (datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=hours)).isoformat()
+    return (
+        datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=hours)
+    ).isoformat()
 
 
-@unittest.skipUnless(sys.platform == "linux" and shutil.which("jq"), "needs Linux with jq")
+@unittest.skipUnless(
+    sys.platform == "linux" and shutil.which("jq"), "needs Linux with jq"
+)
 class CveWatch(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -203,13 +227,31 @@ class CveWatch(unittest.TestCase):
             "registry": {"nginx:stable": "sha256:web2", "python:3-slim": "sha256:py"},
             "builds": {"stack-app": "sha256:app2"},
             "hub": {
-                HUB.format("nginx", "stable"): {"digest": "sha256:d2", "tag_last_pushed": pushed(30)},
-                HUB.format("python", "3-slim"): {"digest": "sha256:dp", "tag_last_pushed": pushed(30)},
+                HUB.format("nginx", "stable"): {
+                    "digest": "sha256:d2",
+                    "tag_last_pushed": pushed(30),
+                },
+                HUB.format("python", "3-slim"): {
+                    "digest": "sha256:dp",
+                    "tag_last_pushed": pushed(30),
+                },
             },
             "containers": {
-                "stack-web-1": {"service": "web", "ref": "nginx:stable", "image": "sha256:web1"},
-                "stack-app-1": {"service": "app", "ref": "stack-app", "image": "sha256:app1"},
-                "stack-other-1": {"service": "other", "ref": "ghcr.io/you/other:1", "image": "sha256:other"},
+                "stack-web-1": {
+                    "service": "web",
+                    "ref": "nginx:stable",
+                    "image": "sha256:web1",
+                },
+                "stack-app-1": {
+                    "service": "app",
+                    "ref": "stack-app",
+                    "image": "sha256:app1",
+                },
+                "stack-other-1": {
+                    "service": "other",
+                    "ref": "ghcr.io/you/other:1",
+                    "image": "sha256:other",
+                },
             },
             "answer": APPLY,
         }
@@ -219,10 +261,12 @@ class CveWatch(unittest.TestCase):
             "STACK_DIR": str(self.dir / "stack"), "DIGEST_AT": "never", "BRIEFING": "on", "CLAUDE_USER": "cvewatch",
             "CLAUDE_BIN": str(self.dir / "bin/claude"), "CLAUDE_CHANNEL": "stable", "CLAUDE_MODEL": "opus",
             "AUTOFIX": "on", "AUTOFIX_MIN_AGE_H": "24", "AUTOFIX_SKIP": "", "PAUSE_UNITS": "",
-            "TOKEN_FILE": str(self.dir / "conf/claude-token"), "DECIDER_DIR": "", "DECIDER_ALIVE": "", "CHANGE_LOCK": "", "RUN_HOOK": "",
+            "TOKEN_FILE": str(self.dir / "conf/claude-token"), "DECIDER_DIR": "", "DECIDER_ALIVE": "", "CHANGE_LOCK": "", "RUN_HOOK": "", "SWAPPED_HOOK": "",
             **changes,
         }  # fmt: skip
-        (self.dir / "conf/cve-watch.conf").write_text("".join(f"{k}='{v}'\n" for k, v in conf.items()))
+        (self.dir / "conf/cve-watch.conf").write_text(
+            "".join(f"{k}='{v}'\n" for k, v in conf.items())
+        )
 
     def run_script(self, name: str, *args: str) -> str:
         (self.dir / "world.json").write_text(json.dumps(self.world))
@@ -234,7 +278,11 @@ class CveWatch(unittest.TestCase):
             "CVE_WATCH_HEALTH_TRIES": "2", "CVE_WATCH_LOCK_WAIT": "1", "PATH": "/usr/bin:/bin",
         }  # fmt: skip
         done = subprocess.run(
-            ["bash", str(FILES / f"{name}.sh"), *args], check=False, env=env, capture_output=True, text=True
+            ["bash", str(FILES / f"{name}.sh"), *args],
+            check=False,
+            env=env,
+            capture_output=True,
+            text=True,
         )
         self.code = done.returncode
         self.world = json.loads((self.dir / "world.json").read_text())
@@ -246,7 +294,11 @@ class CveWatch(unittest.TestCase):
         self.world["mails"] = []
 
     def running(self, service: str) -> str:
-        return next(c["image"] for c in self.world["containers"].values() if c["service"] == service)
+        return next(
+            c["image"]
+            for c in self.world["containers"].values()
+            if c["service"] == service
+        )
 
     def assert_kept(self, out: str):
         """The old image runs, and is back under the tag, so nothing else picks up the new one."""
@@ -263,7 +315,11 @@ class CveWatch(unittest.TestCase):
         )
         self.assertEqual(
             out.stdout.splitlines(),
-            ["web\tpulled\t-", f"app\tbuilt\t{self.dir}/stack/app/Dockerfile", "other\tpulled\t-"],
+            [
+                "web\tpulled\t-",
+                f"app\tbuilt\t{self.dir}/stack/app/Dockerfile",
+                "other\tpulled\t-",
+            ],
         )
 
     # ---------------------------------------------------------------- scan
@@ -272,7 +328,9 @@ class CveWatch(unittest.TestCase):
         self.assertIn("ok: 3 open, 3 new", out)
         mail = self.world["mails"][0]
         self.assertEqual(mail["level"], "green")
-        self.assertIn("automatic: cve-autofix", mail["text"].split("CVE-1")[1].split("CVE-2")[0])
+        self.assertIn(
+            "automatic: cve-autofix", mail["text"].split("CVE-1")[1].split("CVE-2")[0]
+        )
         self.assertIn("pull the image again", mail["text"].split("CVE-3")[1])
         self.assertEqual(self.world["started"], ["cve-autofix"])
         self.assertIn("ok: 3 open, 0 new", self.run_script("cve-scan"))
@@ -298,25 +356,164 @@ class CveWatch(unittest.TestCase):
     def test_scan_covers_extra_binaries(self):
         tool = self.dir / "tool"
         tool.write_text("")
-        (self.dir / "conf/binaries.tsv").write_text(f"tool\t{tool}\tbump tool_version\n")
+        (self.dir / "conf/binaries.tsv").write_text(
+            f"tool\t{tool}\tbump tool_version\n"
+        )
         self.world["cves"] = [["HIGH", "CVE-7", "golang.org/x/net"]]
         self.run_script("cve-scan")
         self.assertIn("fix: bump tool_version", self.world["mails"][0]["text"])
 
+    def accept(self, *rows: tuple[str, ...]):
+        (self.dir / "conf/accepted.tsv").write_text(
+            "".join("\t".join(r) + "\n" for r in rows)
+        )
+
+    def test_accepted_findings_are_neither_mailed_nor_counted(self):
+        self.world["target"] = "usr/local/bin/gosu"
+        self.accept(
+            ("nginx:*", "usr/local/bin/gosu", "*", "2999-01-01", "only starts it")
+        )
+        out = self.run_script("cve-scan", "--digest")
+        self.assertIn("ok: 2 open, 2 new", out)
+        self.assertNotIn("CVE-1", self.world["mails"][0]["text"])
+        self.assertIn(
+            "1x nginx:* usr/local/bin/gosu *, until 2999-01-01: only starts it",
+            self.world["mails"][1]["text"],
+        )
+        self.assertIn("CVE-1", (self.dir / "state/accepted-findings.tsv").read_text())
+
+    def test_an_accepted_finding_elsewhere_or_after_its_end_counts(self):
+        self.world["target"] = "usr/bin/server"
+        self.accept(
+            ("nginx:*", "usr/local/bin/gosu", "*", "2999-01-01", "another file"),
+            ("nginx:*", "*", "*", "2020-01-01", "over"),
+        )
+        self.assertIn("ok: 3 open", self.run_script("cve-scan", "--digest"))
+        self.assertIn("over EXPIRED", self.world["mails"][1]["text"])
+        self.assertIn(
+            "another file (matches nothing now", self.world["mails"][1]["text"]
+        )
+
+    # ---------------------------------------------------------------- the host itself
+    def host_open(self) -> list[list[str]]:
+        return [
+            r.split("\t")
+            for r in (self.dir / "state/host-open.tsv").read_text().splitlines()
+        ]
+
+    def follow(self, ready: str = "-", fixed: str = "6.12.80", package: str = "kernel"):
+        row = ["2026-01-01", "CVE-K", "HIGH", package, fixed, "https://x", ready]
+        (self.dir / "state/host-open.tsv").write_text("\t".join(row) + "\n")
+
+    def test_a_kernel_advisory_stays_open_until_the_kernel_runs(self):
+        self.scan()
+        self.brief({"id": "CVE-K", "component": "kernel", "severity": "high", "affected": True,
+                    "host_package": "kernel", "fixed_version": "6.12.80", "source": "https://x"})  # fmt: skip
+        self.assertEqual([m["level"] for m in self.world["mails"]], ["green"])
+        self.assertEqual(
+            self.host_open()[0][1:],
+            ["CVE-K", "HIGH", "kernel", "6.12.80", "https://x", "-"],
+        )
+        self.assertIn("1 open, 0 closed, 0 late", self.run_script("cve-scan"))
+        self.world["offered"] = {
+            "linux-image-amd64": "1:6.12.80-1"
+        }  # there, but the old one still runs
+        self.assertIn("1 open, 0 closed, 0 late", self.run_script("cve-scan"))
+        self.assertEqual(self.host_open()[0][6], str(datetime.date.today()))
+        self.world["kernel"] = "6.12.80+deb13-amd64"
+        self.assertIn("0 open, 1 closed", self.run_script("cve-scan"))
+        self.assertEqual(self.host_open(), [])
+        self.assertIn("Fixed on the host", self.world["mails"][-1]["title"])
+
+    def test_an_update_that_is_not_taken_is_an_alert(self):
+        self.follow(ready="2026-01-02")
+        self.world["offered"] = {"linux-image-amd64": "6.12.80-1"}
+        self.assertIn("1 late", self.run_script("cve-scan"))
+        self.assertIn(
+            ("orange", "cve-host-late"),
+            [(m["level"], m["key"]) for m in self.world["mails"]],
+        )
+
+    def test_a_package_is_compared_by_the_distributions_version(self):
+        self.follow(package="openssh-server", fixed="1:10.0p1-7+deb13u3")
+        self.world["installed"] = {"openssh-server": "1:10.0p1-7+deb13u2"}
+        self.assertIn("1 open, 0 closed", self.run_script("cve-scan"))
+        self.world["installed"] = {"openssh-server": "1:10.0p1-7+deb13u3"}
+        self.assertIn("0 open, 1 closed", self.run_script("cve-scan"))
+
+    def test_an_unknown_fixed_version_stays_open_and_is_filled_in_later(self):
+        self.scan()
+        item = {
+            "id": "CVE-K",
+            "component": "kernel",
+            "severity": "high",
+            "affected": True,
+            "host_package": "kernel",
+        }
+        self.brief(item)
+        self.assertEqual(self.host_open()[0][4], "?")
+        self.assertIn("1 open, 0 closed", self.run_script("cve-scan"))
+        self.brief({**item, "fixed_version": "6.12.80"})
+        self.assertIn("CVE-K\tkernel", self.world["prompt"])
+        self.assertEqual([r[4] for r in self.host_open()], ["6.12.80"])
+
+    def test_made_up_packages_and_versions_are_not_followed(self):
+        self.scan()
+        base = {"component": "x", "severity": "high", "affected": True}
+        self.brief({**base, "id": "A", "host_package": "no-such"}, {**base, "id": "B", "host_package": "-x; rm"},
+                   {**base, "id": "C"}, {**base, "id": "D", "host_package": "kernel", "fixed_version": "$(id)"})  # fmt: skip
+        self.assertEqual([(r[1], r[4]) for r in self.host_open()], [("D", "?")])
+        self.assertEqual(self.world["mails"][0]["level"], "orange")
+
+    def test_a_critical_hole_in_the_host_is_an_alert_at_once(self):
+        self.scan()
+        self.brief(
+            {
+                "id": "CVE-K",
+                "component": "kernel",
+                "severity": "critical",
+                "affected": True,
+                "host_package": "kernel",
+            }
+        )
+        self.assertEqual(self.world["mails"][0]["level"], "orange")
+
     # ---------------------------------------------------------------- briefing
     def brief(self, *items: dict, extra: str = "") -> str:
-        self.world["answer"] = extra + "```json\n" + json.dumps({"items": list(items), "sources": ["x"]}) + "\n```"
+        self.world["answer"] = (
+            extra
+            + "```json\n"
+            + json.dumps({"items": list(items), "sources": ["x"]})
+            + "\n```"
+        )
         return self.run_script("cve-briefing")
 
     def test_briefing_mails_new_items_once_and_checks_the_service(self):
         self.scan()
-        item = {"id": "CVE-9", "component": "nginx", "severity": "high", "affected": True, "service": "web"}
-        made_up = {"id": "CVE-8", "component": "x", "severity": "medium", "affected": "unknown", "service": "app; rm"}
+        item = {
+            "id": "CVE-9",
+            "component": "nginx",
+            "severity": "high",
+            "affected": True,
+            "service": "web",
+        }
+        made_up = {
+            "id": "CVE-8",
+            "component": "x",
+            "severity": "medium",
+            "affected": "unknown",
+            "service": "app; rm",
+        }
         fine = {"id": "CVE-6", "component": "y", "severity": "high", "affected": False}
         out = self.brief(item, made_up, fine)
         self.assertIn("items: 3, new and actionable: 2", out)
-        rows = [r.split("\t") for r in (self.dir / "state/reported.tsv").read_text().splitlines()]
-        self.assertEqual([(r[1], r[3]) for r in rows], [("CVE-9", "web"), ("CVE-8", "-")])
+        rows = [
+            r.split("\t")
+            for r in (self.dir / "state/reported.tsv").read_text().splitlines()
+        ]
+        self.assertEqual(
+            [(r[1], r[3]) for r in rows], [("CVE-9", "web"), ("CVE-8", "-")]
+        )
         self.assertIn("new and actionable: 0", self.brief(item))
         self.assertEqual(len(self.world["mails"]), 1)
 
@@ -342,7 +539,15 @@ class CveWatch(unittest.TestCase):
         self.assertEqual(self.world["tags"]["cve-autofix-rollback:web"], "sha256:web1")
         self.assertEqual(self.world["mails"][0]["level"], "green")
         self.assertEqual(self.world["ups"], ["web"])
-        self.assertEqual(self.world["pulled"], ["nginx:stable"])  # nothing else is pulled
+        self.assertEqual(
+            self.world["pulled"], ["nginx:stable"]
+        )  # nothing else is pulled
+
+    def test_containers_outside_the_stack_can_follow_a_swap(self):
+        self.configure(SWAPPED_HOOK="hook")
+        self.scan()
+        self.run_script("cve-autofix")
+        self.assertEqual(self.world["followed"], [["web", "nginx:stable"]])
 
     def test_young_image_waits_silently(self):
         self.scan()
@@ -381,7 +586,9 @@ class CveWatch(unittest.TestCase):
                 out = self.run_script("cve-autofix")
                 self.assert_kept(out)
                 self.assertEqual(self.world["mails"][0]["level"], "orange")
-                self.assertIn("decided in the last 24 h", self.run_script("cve-autofix"))
+                self.assertIn(
+                    "decided in the last 24 h", self.run_script("cve-autofix")
+                )
 
     def test_each_claude_run_is_told_to_the_hook(self):
         hook = self.dir / "hook"
@@ -391,7 +598,8 @@ class CveWatch(unittest.TestCase):
         self.scan()
         self.run_script("cve-autofix")
         self.assertEqual(
-            (self.dir / "runs").read_text(), f"cve-watch {self.dir}/state/autofix-trace-web.jsonl 0\n"
+            (self.dir / "runs").read_text(),
+            f"cve-watch {self.dir}/state/autofix-trace-web.jsonl 0\n",
         )
         self.assertEqual(self.running("web"), "sha256:web2")
 
@@ -425,31 +633,62 @@ class CveWatch(unittest.TestCase):
     def test_advisory_alone_is_applied_and_closed(self):
         self.world["images"]["sha256:web1"]["cves"] = []
         self.scan()
-        self.brief({"id": "CVE-9", "component": "nginx", "severity": "medium", "affected": True, "service": "web"})
+        self.brief(
+            {
+                "id": "CVE-9",
+                "component": "nginx",
+                "severity": "medium",
+                "affected": True,
+                "service": "web",
+            }
+        )
         self.world["answer"] = APPLY
         out = self.run_script("cve-autofix")
         self.assertEqual(self.running("web"), "sha256:web2", out)
-        self.assertIn("CVE-9\tnginx\t-\t", (self.dir / "state/reported.tsv").read_text())
+        self.assertIn(
+            "CVE-9\tnginx\t-\t", (self.dir / "state/reported.tsv").read_text()
+        )
+
+    def test_a_fix_without_named_ids_keeps_the_reported_advisories(self):
+        self.scan()
+        self.brief({"id": "CVE-9", "component": "nginx", "severity": "high", "affected": True, "service": "web"})
+        self.world["answer"] = APPLY.replace('["CVE-1", "CVE-9"]', "[]")
+        self.run_script("cve-autofix")
+        self.assertEqual(self.running("web"), "sha256:web2")
+        self.assertIn("CVE-9", (self.dir / "state/reported.tsv").read_text())
 
     def test_advisory_waits_for_another_version(self):
         self.world["images"]["sha256:web1"]["cves"] = []
         self.world["images"]["sha256:web2"]["version"] = "nginx/1.0"
         self.scan()
-        self.brief({"id": "CVE-9", "component": "nginx", "severity": "medium", "affected": True, "service": "web"})
+        self.brief(
+            {
+                "id": "CVE-9",
+                "component": "nginx",
+                "severity": "medium",
+                "affected": True,
+                "service": "web",
+            }
+        )
         self.assert_kept(self.run_script("cve-autofix"))
 
     def test_rebuild_checks_the_base_image_and_swaps(self):
         self.scan()
         out = self.run_script("cve-autofix", "--rebuild")
-        self.assertEqual(self.world["pulled"], ["python:3-slim"])  # once, and not the stage names
+        self.assertEqual(
+            self.world["pulled"], ["python:3-slim"]
+        )  # once, and not the stage names
         self.assertEqual(self.running("app"), "sha256:app2", out)
         self.assertIn("app: not due", self.run_script("cve-autofix", "--rebuild"))
 
     def test_the_scan_tells_kinds_of_packages_apart(self):
         self.world["kind"] = "lang-pkgs"
         self.scan()
-        rows = [r.split("\t") for r in (self.dir / "state/findings.tsv").read_text().splitlines()]
-        self.assertEqual({(len(r), r[8]) for r in rows}, {(9, "lang-pkgs")})
+        rows = [
+            r.split("\t")
+            for r in (self.dir / "state/findings.tsv").read_text().splitlines()
+        ]
+        self.assertEqual({(len(r), r[8]) for r in rows}, {(10, "lang-pkgs")})
 
     def test_rebuild_waits_for_a_young_base_image(self):
         self.scan()
@@ -479,11 +718,17 @@ class CveWatch(unittest.TestCase):
         return folder
 
     def answer(self, folder: Path, answer: str, digest: str = "sha256:d2"):
-        (folder / "answers/web.json").write_text(json.dumps({"digest": digest, "answer": answer}))
+        (folder / "answers/web.json").write_text(
+            json.dumps({"digest": digest, "answer": answer})
+        )
 
     def age_plan(self, hours: int):
         plan = self.dir / "state/plan-web.json"
-        plan.write_text(json.dumps(json.loads(plan.read_text()) | {"ts": int(time.time()) - hours * 3600}))
+        plan.write_text(
+            json.dumps(
+                json.loads(plan.read_text()) | {"ts": int(time.time()) - hours * 3600}
+            )
+        )
 
     def test_plan_leaves_the_swap_to_the_decider(self):
         folder = self.decider()
@@ -509,7 +754,9 @@ class CveWatch(unittest.TestCase):
         # The decider's copy is not believed.
         plan = folder / "plans/web.json"
         plan.write_text(plan.read_text().replace("sha256:d2", "sha256:evil"))
-        self.assert_kept(self.run_script("cve-autofix", "--apply", "web", "sha256:evil"))
+        self.assert_kept(
+            self.run_script("cve-autofix", "--apply", "web", "sha256:evil")
+        )
         self.assertEqual(self.code, 3)
         # Docker Hub serves another image by now.
         self.world["hub"][HUB.format("nginx", "stable")]["digest"] = "sha256:d9"
@@ -558,7 +805,9 @@ class CveWatch(unittest.TestCase):
                 self.answer(folder, answer)
                 self.age_plan(48)
                 self.assert_kept(self.run_script("cve-autofix", "--plan"))
-                self.answer(folder, answer, "sha256:other")  # an answer about another image counts for nothing
+                self.answer(
+                    folder, answer, "sha256:other"
+                )  # an answer about another image counts for nothing
                 self.run_script("cve-autofix", "--plan")
                 self.assertEqual(self.running("web"), "sha256:web2")
 

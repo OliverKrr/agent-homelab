@@ -44,6 +44,21 @@ reads and a script decides what to do with the answer.
 
 In the blueprint: the inventory of `cve-scan` and the daily `cve-briefing` (`cve_watch` role).
 
+## An advisory reported once is an advisory forgotten
+
+A hole in the host's kernel is often public weeks before the distribution ships the fix. A watch that
+reports each advisory once and then stays quiet has told you about it on the one day you could do nothing.
+Keep such an advisory as an open row with the fixed version, compare that with what really runs
+(`uname -r`, not the installed package: a new kernel needs a restart), and alert only when the fix has been
+available for days and is still not in use. Nobody has to remember anything, and nobody gets a daily mail
+about something that has to wait.
+
+The opposite noise is the finding that never matters: a Go helper that only switches the user when a
+database starts, or the npm of a base image whose app starts with node. Left in the list, a hundred of them
+hide the next real one. Accept them by image and path, with a reason and an end date.
+
+In the blueprint: `host-open.tsv` and `cve_watch_accepted` in the `cve_watch` role.
+
 ## A model that reads the open web gets web tools and nothing else
 
 An advisory page is untrusted input, and a prompt injection acts with whatever the run may do. Give a

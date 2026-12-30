@@ -110,3 +110,4 @@ tailscale_tags: ["tag:server"]     # must exist in your tailnet policy's tagOwne
 #   The reverse proxy "web" terminates TLS on 443, HTTP/2 on, behind Cloudflare. Nothing else has a port.
 # cve_watch_autofix: true                    # apply verified fixes by itself; needs the token and the stack
 # cve_watch_autofix_skip: [db]               # services you update yourself
+# cve_watch_accepted: []                     # findings you accept, each with a reason and an end (role defaults)
