@@ -1,0 +1,21 @@
+---
+# host_load: once a minute one line about how busy the host is, so that "it was slow last night" can be answered
+# afterwards: sudo host-load show [--from "2026-05-01 18:00"], sudo host-load worst. About 1 MB a day, older days packed.
+# Kept are numbers and the names of containers, services and programs; no addresses and no command lines.
+host_load_keep_days: 60
+# Containers and services to write down even when they do nothing (the five busiest are always there).
+host_load_watch: []
+# Pages to time: name -> address. One through the internet and the same one from here show on which side it is slow.
+host_load_pages: {}
+#   site: https://example.org/
+#   site-here: http://127.0.0.1:8080/
+# Checks of your own: name -> command, run as root without a shell, 10 seconds at most. The first line it prints is
+# kept and shown; an exit code other than 0 counts as trouble.
+host_load_checks: {}
+#   queue: /usr/local/bin/queue-check
+# An alert comes through host-notify (notify role) when it stays bad for this many minutes in a row.
+host_load_busy_percent: 90
+host_load_busy_minutes: 15
+host_load_slow_seconds: 3
+host_load_slow_minutes: 4
+host_load_check_minutes: 3

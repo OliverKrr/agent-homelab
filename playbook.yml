@@ -64,6 +64,9 @@
     - role: disk_cleanup
       tags: [disk_cleanup]
       when: enable_disk_cleanup | default(false) | bool
+    - role: host_load
+      tags: [host_load]
+      when: enable_host_load | default(false) | bool
     - role: healthchecks
       tags: [healthchecks]
       when: enable_healthchecks | default(false) | bool

@@ -20,6 +20,7 @@ enable_monitoring: true
 enable_cve_watch: false      # vulnerability scan of the containers, optional Claude briefing and fixes
 enable_host_watch: false     # report changes to the host that no deploy and no package explains
 enable_disk_cleanup: false   # weekly: old Docker images, build cache and package caches; never volumes
+enable_host_load: false      # once a minute: load, memory, answer times; `sudo host-load show` looks back
 enable_healthchecks: false
 
 # --- base -------------------------------------------------------------------

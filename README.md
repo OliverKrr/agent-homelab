@@ -86,6 +86,7 @@ What you get:
 | `cve_watch` | a Trivy scan of the running containers every 6 hours; optional: a daily Claude advisory briefing, gated automatic updates and rebuilds of one Compose stack | off |
 | `host_watch` | reports new users, keys, units, ports, setuid programs, container rights and logins that no deploy explains; nightly check of every packaged program | off |
 | `disk_cleanup` | once a week: Docker images nobody uses, old build cache and package caches; never a volume | off |
+| `host_load` | once a minute: processor, memory, who used most, how fast your pages answer, checks of your own; 60 days to look back, alerts when it stays bad | off |
 | `healthchecks` | `healthchecks-ctl` and the API key the host heartbeat needs, optional timezone sync | off |
 | `firewall` | ufw default-deny, SSH and HTTPS allowlists, the DOCKER-USER guard, fail2ban | off |
 
@@ -184,6 +185,7 @@ subject. If one falls silent it cannot say so: give the VM a healthchecks.io che
 | Log a space in | `sudo claude-login -a <space> start`, then `... code` as above |
 | Look after the Mac's side | `just mac check` |
 | Sign a browser in to a site | `ssh -L 5902:127.0.0.1:5902 <admin>@<host>`, then a VNC viewer on `localhost:5902` |
+| Why it was slow an hour ago, or last night | `sudo host-load show`, `sudo host-load worst` |
 | What a cleanup of the disk would delete | `sudo disk-cleanup --dry-run` |
 | Is memory short, and why | `sudo memory-short` (prints nothing when it is not) |
 | What holds the memory | `sudo claude-memory-reset status` |

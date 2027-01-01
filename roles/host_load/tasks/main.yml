@@ -1,0 +1,60 @@
+---
+- name: Install host-load
+  ansible.builtin.copy:
+    src: host-load
+    dest: /usr/local/sbin/host-load
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write what host-load looks at
+  ansible.builtin.copy:
+    dest: /etc/host-load.json
+    owner: root
+    group: root
+    mode: "0600"   # an address of a page can hold a token
+    content: |
+      {{ {'keep_days': host_load_keep_days | int, 'watch': host_load_watch, 'pages': host_load_pages, 'checks': host_load_checks,
+          'busy': host_load_busy_percent | int, 'slow': host_load_slow_seconds | float,
+          'after': {'cpu': host_load_busy_minutes | int, 'pages': host_load_slow_minutes | int,
+                    'check': host_load_check_minutes | int}} | to_nice_json }}
+
+- name: Install the service and its timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: "{{ item.content }}"
+  loop:
+    - name: host-load.service
+      content: |
+        # Managed by agent-homelab (Ansible), host_load role
+        [Unit]
+        Description=Write down how busy this host is
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/sbin/host-load record
+        StateDirectory=host-load
+        TimeoutStartSec=55
+        LogLevelMax=notice
+    - name: host-load.timer
+      content: |
+        # Managed by agent-homelab (Ansible), host_load role
+        [Unit]
+        Description=Write down how busy this host is, once a minute
+        [Timer]
+        OnCalendar=*-*-* *:*:20
+        AccuracySec=5
+        [Install]
+        WantedBy=timers.target
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Enable the timer
+  ansible.builtin.systemd:
+    name: host-load.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: not ansible_check_mode

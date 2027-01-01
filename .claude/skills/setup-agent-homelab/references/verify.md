@@ -89,5 +89,9 @@ a host without a user D-Bus session.
 - `sudo disk-cleanup --dry-run` exits 0 and lists what would go.
 - `systemctl list-timers disk-cleanup.timer --no-legend | wc -l` → 1.
 
+## host_load
+- Two minutes after the deploy `sudo host-load show` prints at least one line with a number under `cpu%`.
+- Each page of `host_load_pages` shows milliseconds there, each check its text.
+
 ## healthchecks
 - `sudo healthchecks-ctl status` → `key ok (read-write)`; without a key it says how to add one.
