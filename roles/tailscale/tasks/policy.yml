@@ -55,13 +55,13 @@
       check_mode: false
       no_log: true
 
-    # Whitespace-blind: Tailscale stores the file in its own layout, so a byte compare would push on
-    # every deploy.
+    # Blind to whitespace and to a comma before a closing bracket: Tailscale stores the file in its own layout, and where
+    # it splits a long line it adds that comma, so a plain compare would push on every deploy.
     - name: Compare with the policy file
       ansible.builtin.set_fact:
         tailscale_policy_differs: >-
-          {{ (tailscale_policy_live.content | regex_replace('\s+', ''))
-             != (lookup('ansible.builtin.file', tailscale_policy_file) | regex_replace('\s+', '')) }}
+          {{ (tailscale_policy_live.content | regex_replace('\s+', '') | regex_replace(',([]}])', '\1'))
+             != (lookup('ansible.builtin.file', tailscale_policy_file) | regex_replace('\s+', '') | regex_replace(',([]}])', '\1')) }}
 
     # Runs in check mode too: validating writes nothing, and a dry run should catch a broken file.
     - name: Validate the file (syntax and its tests)
