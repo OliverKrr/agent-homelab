@@ -18,6 +18,8 @@ everywhere and the agents never see the Mac's own files.
 
 ![Overview: you reach the agents from the Claude app, the server looks after itself, and every alert takes one path to your inbox](docs/overview.svg)
 
+The same with pictures: [oliverkrr.de/projects/agent-homelab](https://oliverkrr.de/projects/agent-homelab/)
+
 What you get:
 
 - **Agents on your phone.** Each agent is an unprivileged Linux user running a Claude Code
