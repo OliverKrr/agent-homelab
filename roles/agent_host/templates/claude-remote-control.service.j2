@@ -31,7 +31,7 @@ ExecCondition=/usr/bin/test -s /home/{{ agent.user }}/.claude/.credentials.json
 # --spawn is explicit: without it the CLI asks interactively and exits cleanly under systemd (no TTY),
 # which looks like a silent no-op. The first-run "Enable Remote Control?" consent is answered once
 # interactively for the same reason.
-ExecStart=/home/{{ agent.user }}/.npm-global/bin/claude remote-control --name {{ agent.session_name }} --capacity {{ agent.capacity | default(3) }} --spawn {{ agent.spawn | default('same-dir') }}
+ExecStart=/home/{{ agent.user }}/.npm-global/bin/claude remote-control --name {{ agent.session_name }} --capacity {{ agent.capacity | default(3) }} --spawn {{ agent.spawn | default('same-dir') }}{{ ' ' ~ claude_remote_control_args if claude_remote_control_args else '' }}
 # Server mode exits after ~10 min offline; retry forever, gently.
 Restart=always
 RestartSec=60

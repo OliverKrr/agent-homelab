@@ -37,7 +37,7 @@
     owner: root
     group: root
     mode: "0644"
-    content: "{{ managed | to_nice_json }}\n"
+    content: "{{ claude_managed_extra | combine(managed) | to_nice_json }}\n"
   vars:
     managed:
       env: "{{ {'DISABLE_AUTOUPDATER': '1'} | combine(claude_managed_env) }}"

@@ -23,7 +23,7 @@ Environment=DISABLE_AUTOUPDATER=1
 Environment=CLAUDE_CONFIG_DIR={{ spaces_home }}/.claude-spaces/%i
 # Skipped, not failed, until the space is logged in (sudo claude-login -a %i start).
 ExecCondition=/usr/bin/test -s {{ spaces_home }}/.claude-spaces/%i/.credentials.json
-ExecStart={{ spaces_home }}/.npm-global/bin/claude remote-control --name {{ spaces_session_prefix }}%i --capacity {{ spaces_capacity }} --spawn same-dir
+ExecStart={{ spaces_home }}/.npm-global/bin/claude remote-control --name {{ spaces_session_prefix }}%i --capacity {{ spaces_capacity }} --spawn same-dir{{ ' ' ~ claude_remote_control_args if claude_remote_control_args | default('') else '' }}
 Restart=always
 RestartSec=60
 MemoryMax={{ spaces_memory_max }}

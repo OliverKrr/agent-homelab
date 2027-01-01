@@ -28,12 +28,18 @@ claude_agents:
     git_name: "Homelab agent (Claude Code)"
     git_email: "agent@users.noreply.github.com"
 
+# More arguments for every Remote Control server, agents and spaces alike, e.g.
+# "--permission-mode auto --no-create-session-in-dir" (auto mode; no chat until you open one).
+claude_remote_control_args: ""
+
 # Managed settings (/etc/claude-code/managed-settings.json) apply to every Claude Code process on
 # the host and no session can override them.
 claude_managed_env:
   MAX_MCP_OUTPUT_TOKENS: "40000"
 # Permission deny rules, e.g. "Edit(//home/agent/workspace/records/**)". Edit rules cover Write too.
 claude_managed_deny: []
+# Further top-level managed settings, e.g. {autoCompactWindow: 400000}.
+claude_managed_extra: {}
 
 # The secret guard's site config: patterns for your own services' secrets, on top of its defaults
 # (vault password, .env, msmtprc, rclone.conf, Claude logins, container env). [[regex, why], ...]
