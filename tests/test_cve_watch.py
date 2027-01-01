@@ -681,6 +681,20 @@ class CveWatch(unittest.TestCase):
         self.assertEqual(self.running("app"), "sha256:app2", out)
         self.assertIn("app: not due", self.run_script("cve-autofix", "--rebuild"))
 
+    def test_rebuild_can_build_elsewhere_and_builds_here_when_that_fails(self):
+        builder = self.dir / "builder"
+        self.configure(BUILD_COMMAND=str(builder))
+        for code, built in ((0, ["elsewhere"]), (3, ["elsewhere", "app"])):
+            with self.subTest(code=code):
+                self.world.pop("built", None)
+                builder.write_text(
+                    f'#!/bin/sh\n[ "$1" = app ] && docker compose build elsewhere\nexit {code}\n'
+                )
+                builder.chmod(0o755)
+                self.run_script("cve-autofix", "--rebuild", "app")
+                self.assertEqual(self.world["built"], built)
+                self.assertEqual(self.running("app"), "sha256:app2")
+
     def test_the_scan_tells_kinds_of_packages_apart(self):
         self.world["kind"] = "lang-pkgs"
         self.scan()

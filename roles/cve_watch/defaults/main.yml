@@ -65,6 +65,9 @@ cve_watch_autofix_pause_units: ""
 # A command called after a service got a new image: `HOOK SERVICE IMAGE:TAG`. For containers outside the Compose project
 # that run the same image and should follow. Its failure is logged and changes nothing.
 cve_watch_swapped_hook: ""
+# A program that builds a service's image somewhere else, e.g. on a stronger computer: `PROGRAM SERVICE`, in the stack's
+# directory. Exit code 0: the image is here under the name Compose gives it. Anything else: `docker compose build` runs here.
+cve_watch_build_command: ""
 # A lock file (flock) that your other programs hold while they change the stack; autofix takes it for each swap.
 cve_watch_change_lock: ""
 # A program of yours that decides when a verified fix goes in (order, record, collisions with other changes). Empty:
