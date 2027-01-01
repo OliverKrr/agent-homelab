@@ -9,8 +9,8 @@ user). `AGENTS.md` is a symlink to this file, for tools that read that name.
 
 ## Sources and rules
 
-Source of truth: <the document, sheet or site that holds the plan>. This repo and its knowledge base
-explain the plan; they do not replace it.
+Source of truth: <the document, sheet or site that holds the plan>. This repo explains
+the plan; it does not replace it.
 
 - Read the source of truth at the start of every session. On a conflict with this repo, the source of
   truth wins.
@@ -43,17 +43,12 @@ prices and opening hours are normal repo content. Read `personal/` when a task n
 nothing from it into a committed file, a commit message or an example. Snapshots of pages behind a
 login can hold personal data, which is why `.playwright-mcp/` is gitignored too.
 
-## Knowledge base (read on demand)
+## Notes
 
-Durable findings live in `docs/knowledge/`: start from `docs/knowledge/INDEX.md`, then open the
-area file it links. Read them when a task touches their area; they are not imported.
+`NOTES.md` is this space's memory between sessions. Look there before you research something again.
 
-On learning something durable (a gotcha, a decision and its reason, how a site or tool behaves):
+When you found out something the next session would otherwise have to find out too, write it there:
+today's date, what you learned, and how you know. A few sentences are enough. If an old note is no
+longer true, correct it. Commit and push.
 
-1. Free of personal data and about this topic: add or update a `## <claim>` section in the right
-   `docs/knowledge/<area>.md`, ending with `*Status: verified <date>*`, add its one-line hook to
-   `INDEX.md`, commit and push. Anything resting on personal data goes to `personal/` instead.
-2. One finding per topic: update the existing section rather than adding a near-duplicate, and
-   delete findings proven wrong.
-3. When you touch an area file, re-check its other findings: refresh dates you can confirm, delete
-   what no longer explains why the plan is shaped the way it is.
+Nothing about a person goes in there; that belongs in `personal/`.

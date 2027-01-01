@@ -13,13 +13,12 @@ The plan lives in <the plan document, e.g. a Google Doc, with its ID>; calculati
 distances, driving times, budget) in <the sheet, with its ID>. This repo explains the plan; it does
 not replace it.
 
-- Read the plan at the start of every session. On a conflict with this repo or the knowledge base,
-  the plan wins.
+- Read the plan at the start of every session. On a conflict with this repo, the plan wins.
 - Change in the plan only what you are asked to. Your own ideas go under the plan's ideas section,
   marked as yours. Mark nothing as decided: write "proposed for decision" until every traveller has
   agreed.
 - Web checks (road closures, opening hours, seasons, permits): official sources first, with the date
-  you checked. Seasonal traps go into the knowledge base, so the next session finds them.
+  you checked. Seasonal traps go into `NOTES.md`.
 - <Language for answers and findings, number and date formats of the sheet.>
 - **This repo is yours: change it without asking, and commit and push each change** once it is
   complete. Stage explicit paths, `git pull --rebase`, then `git push`. If the push fails, resolve a
@@ -58,20 +57,14 @@ and friends; how it works is in `site/README.md`. Its content and photos live in
 `personal/trip-report/` because they show people. Rebuild after every content change:
 `uv run --with pillow site/build.py`. Publishing it behind a password is in `site/PUBLISH.md`.
 
-## Knowledge base (read on demand)
+## Notes
 
-Durable findings live in `docs/knowledge/` (areas: route-places, bookings, tools): start from
-`docs/knowledge/INDEX.md`, then open the area file it links. Read them when a task touches their
-area; they are not imported.
+`NOTES.md` is this trip's memory between sessions. Look there before you research a road, a place or
+a booking site again.
 
-On learning something durable (a closure, a seasonal trap, how a booking site behaves, a decision
-and its reason):
+When you found out something the next session would otherwise have to find out too (a closed road, a
+site that releases its places at a certain hour, why a stage was dropped), write it there: today's
+date, what you learned, and the page you have it from. A few sentences are enough. If an old note is
+no longer true, correct it. Commit and push.
 
-1. Free of personal data and about this trip: add or update a `## <claim>` section in the right
-   `docs/knowledge/<area>.md`, ending with `*Status: verified <date>*`, add its one-line hook to
-   `INDEX.md`, commit and push. Anything resting on personal data (a booking number, a name) goes to
-   `personal/`, and only its data-free part to the knowledge base.
-2. One finding per topic: update the existing section rather than adding a near-duplicate, and
-   delete findings proven wrong.
-3. When you touch an area file, re-check its other findings: refresh dates you can confirm, delete
-   what no longer explains why the plan is shaped the way it is.
+Booking numbers and names stay in `personal/`.
