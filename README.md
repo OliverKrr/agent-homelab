@@ -12,7 +12,7 @@ everywhere and the agents never see the Mac's own files.
 
 | You have | How it runs | Start from |
 | --- | --- | --- |
-| a Raspberry Pi or another Debian computer | everything on it | [examples/pi](examples/pi) |
+| a Raspberry Pi or another Debian computer, such as a Debian VM on Proxmox | everything on it | [examples/pi](examples/pi) |
 | a Mac that stays on, such as a Mac mini | everything in a Debian VM on it | [examples/mac](examples/mac) |
 | both | the Pi serves what must always answer, the Mac runs the agents, which need the memory | [examples/pi-and-mac](examples/pi-and-mac) |
 
@@ -103,7 +103,9 @@ Roles run in the order of this table: `agent_browser` after the roles that creat
 
 - **A host**, one of:
   - Debian 12 or 13 (or Raspberry Pi OS), arm64 or amd64, reachable over SSH with a login that has sudo.
-    A Raspberry Pi 4 or 5 with 4 GB or more and an SSD works well.
+    A Raspberry Pi 4 or 5 with 4 GB or more and an SSD works well. On Proxmox, use a VM rather than an LXC
+    container: the roles set up Docker, a firewall and memory limits, which expect a kernel of their own. We have
+    not tried Proxmox ourselves yet.
   - a Mac with Apple silicon and 16 GB or more, with [Lima](https://lima-vm.io) (`brew install lima`). See
     [On a Mac](#on-a-mac) for what it can and cannot do.
 - **A control machine** (macOS, Linux or WSL) with `ansible`, `just` and `uv`. For a VM on a Mac it is that Mac.
