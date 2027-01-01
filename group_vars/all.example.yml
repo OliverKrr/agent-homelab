@@ -1,13 +1,15 @@
 ---
 # Copy to group_vars/all.yml (gitignored) and adjust. Every variable has a default in its role's
-# defaults/main.yml; this file lists the ones you are likely to set.
+# defaults/main.yml; this file lists the ones you are likely to set. What holds for one host only
+# goes into host_vars/<host>.yml (examples/), which wins over this file.
 
 # --- which roles run --------------------------------------------------------
 enable_base: true
-enable_raspberry_pi: false   # true on a Raspberry Pi: memory cgroup + PSI kernel flags
+enable_raspberry_pi: false   # memory cgroup + PSI kernel flags; on a Raspberry Pi, true in its host_vars
 # raspberry_pi_wifi_fallback: true       # cable and Wi-Fi: Wi-Fi only while the cable has no link
 # raspberry_pi_persistent_journal: true  # keep the journal across crashes (more SD card writes)
 enable_notify: true
+enable_net_guard: false      # agents reach the internet, not your home network; true for a VM on a Mac
 enable_agent_host: true
 enable_agent_spaces: false
 enable_agent_browser: false

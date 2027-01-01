@@ -1,0 +1,10 @@
+---
+# net_guard: agents reach the internet, but not your home network, your tailnet or, in a VM, the computer
+# around it. It holds every user from uid 1000 up; root and system services stay free, and so does the login
+# Ansible uses. Name resolution keeps working.
+
+# Ways out for one user: {user: name, to: address or network, port: number}. The user has to exist, so for a
+# new agent deploy agent_host first and add the line then.
+net_guard_allow: []
+# Users the guard leaves alone.
+net_guard_free_users: ["{{ ansible_user | default('root') }}"]

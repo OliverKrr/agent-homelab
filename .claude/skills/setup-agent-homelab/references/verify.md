@@ -25,6 +25,10 @@ a host without a user D-Bus session.
   whether they arrived. On a failure, `sudo tail -5 /var/log/msmtp.log` names the relay's answer
   (535: the relay refused the user or password).
 
+## net_guard
+- `sudo systemctl is-active net-guard` → `active`. The deploy itself tests that a user is refused on the way to the gateway.
+- `sudo -u nobody curl -s -o /dev/null -m 10 -w '%{http_code}' https://github.com` → `200`: the internet stays open.
+
 ## agent_host
 - Per agent: `sudo systemctl show claude-remote-control-<name> -p ActiveState,ConditionResult` →
   `inactive` with `ConditionResult=no` before the login (the unit waits for one), `active` after.

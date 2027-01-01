@@ -1,0 +1,14 @@
+---
+# What differs from group_vars/all.yml on this host: the agents, and nothing that has to answer visitors.
+enable_net_guard: true     # without it the agents reach your home network and the Mac's own ports
+enable_tailscale: false    # the Mac itself can be in the tailnet; the agents need no way into it
+enable_cloudflare_tunnel: false
+enable_firewall: false     # no port of the VM is open to anybody but the Mac
+enable_healthchecks: false
+base_docker: false
+base_arp_strict: false
+browser_viewer_user: "{{ ansible_user }}"   # with browsers: who may open their screen to sign in
+notify_host_label: mac
+# The Pi reports when this host falls silent: its own healthchecks.io check, whose ping URL goes into secrets.yml
+# as mac_heartbeat_url.
+notify_heartbeat_url: "{{ mac_heartbeat_url | default('') }}"

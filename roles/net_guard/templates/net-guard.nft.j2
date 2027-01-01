@@ -1,0 +1,22 @@
+# {{ ansible_managed }} (agent-homelab, net_guard role)
+table inet net_guard
+delete table inet net_guard
+table inet net_guard {
+  chain out {
+    type filter hook output priority 0; policy accept;
+    meta skuid < 1000 accept
+{% for user in net_guard_free_users %}
+    meta skuid "{{ user }}" accept
+{% endfor %}
+    oifname "lo" accept
+    ct state established,related accept
+{% for address in ansible_facts.dns.nameservers | default([]) %}
+    {{ 'ip6' if ':' in address else 'ip' }} daddr {{ address.split('%')[0] }} meta l4proto { tcp, udp } th dport 53 accept
+{% endfor %}
+{% for way in net_guard_allow %}
+    meta skuid "{{ way.user }}" {{ 'ip6' if ':' in way.to else 'ip' }} daddr {{ way.to }} tcp dport {{ way.port }} accept
+{% endfor %}
+    ip daddr { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 } counter reject
+    ip6 daddr { fc00::/7, fe80::/10 } counter reject
+  }
+}

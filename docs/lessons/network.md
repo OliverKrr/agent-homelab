@@ -118,3 +118,14 @@ keeping Wi-Fi off while the cable works did.
 
 In the blueprint: `base_arp_strict` in the `base` role, `raspberry_pi_wifi_fallback` in the
 `raspberry_pi` role.
+
+## A VM on a Mac reaches the Mac's own `127.0.0.1`
+
+A service that listens on the Mac's loopback looks private, and a page there may even trust a header that only a
+local proxy is supposed to set. Lima answers the VM's gateway address (`host.lima.internal`) with the Mac's loopback,
+so everything in the VM can open it, and through the Mac also the router, the home network and the tailnet. Agents that
+read the open web should have none of that. Filter in the VM by user, reject the private ranges, and prove it
+with a real attempt and a counter, because a refused connection may just be a closed port. Root in the VM stays
+free, so a page on the Mac that trusts a header needs a secret of its own as well.
+
+In the blueprint: the `net_guard` role.

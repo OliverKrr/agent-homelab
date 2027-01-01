@@ -1,0 +1,72 @@
+---
+# net_guard: an nftables table of its own, so neither ufw nor Debian's nftables.service gets in its way.
+# It runs before the agent roles: no agent is ever without it.
+- name: Install nftables
+  ansible.builtin.apt:
+    name: nftables
+    state: present
+    cache_valid_time: 3600
+
+- name: Install the guard's rules
+  ansible.builtin.template:
+    src: net-guard.nft.j2
+    dest: /etc/net-guard.nft
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/nft -c -f %s
+  register: net_guard_rules
+
+- name: Install the guard's unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/net-guard.service
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by agent-homelab (Ansible), net_guard role
+      [Unit]
+      Description=Agents reach the internet, not the home network
+      DefaultDependencies=no
+      After=local-fs.target
+      Before=network-pre.target
+      Wants=network-pre.target
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/nft -f /etc/net-guard.nft
+      [Install]
+      WantedBy=multi-user.target
+  register: net_guard_unit
+
+- name: Run the guard now and before the network at every boot
+  ansible.builtin.systemd:
+    name: net-guard
+    enabled: true
+    daemon_reload: true
+    state: "{{ 'restarted' if net_guard_rules.changed or net_guard_unit.changed else 'started' }}"
+  when: not ansible_check_mode
+
+# A real try: nobody (uid 65534) knocks at the gateway, which in a VM is the computer around it, and the guard
+# must have refused it. A closed port alone would prove nothing. A host with a public gateway has no home network.
+- name: Test that the guard stops a user on the way to the gateway
+  ansible.builtin.shell: |
+    set -euo pipefail
+    refused() {
+      nft list chain inet net_guard out |
+        awk '/ip daddr .*counter/ { for (i = 1; i < NF; i++) if ($i == "packets") print $(i + 1) }'
+    }
+    before=$(refused)
+    if setpriv --reuid 65534 --regid 65534 --clear-groups \
+        timeout 4 bash -c '</dev/tcp/{{ gateway }}/22' 2>/dev/null; then
+      echo "{{ gateway }} was reached"; exit 1
+    fi
+    [ "$(refused)" -gt "$before" ] || { echo "nothing was refused"; exit 1; }
+  args:
+    executable: /bin/bash
+  vars:
+    gateway: "{{ ansible_facts.default_ipv4.gateway | default('') }}"
+  changed_when: false
+  when:
+    - not ansible_check_mode
+    - gateway is match('(10|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.')

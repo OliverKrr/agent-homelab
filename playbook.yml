@@ -1,5 +1,6 @@
 ---
 # agent-homelab: turn a Debian host into an always-on home for Claude Code agents.
+# A host is a Raspberry Pi, any other Debian machine, or the Debian VM on a Mac (mac/); examples/ has each.
 # Each role runs behind its tag and can be switched off with its enable flag (group_vars/all.yml).
 #   just check                      dry run with diff
 #   just deploy                     everything
@@ -32,6 +33,10 @@
     - role: notify
       tags: [notify]
       when: enable_notify | default(true) | bool
+    # Before the agents, so none ever runs without it.
+    - role: net_guard
+      tags: [net_guard]
+      when: enable_net_guard | default(false) | bool
     - role: agent_host
       tags: [agent_host]
       when: enable_agent_host | default(true) | bool

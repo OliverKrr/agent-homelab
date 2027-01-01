@@ -47,6 +47,8 @@ Deliberate trade-offs or open work; a fix for any of them is welcome.
 - **The CVE autofix trusts Docker Hub and Trivy.** Its gates catch a young, swapped or visibly worse
   image; a compromise that nobody has noticed after 24 hours passes them. A service without a
   healthcheck is only checked for staying up.
+- **`net_guard` holds users, not containers or root.** It filters what the host itself sends; traffic that Docker
+  forwards from a container passes it. In a VM on a Mac, root reaches the home network and even the Mac's own `127.0.0.1`.
 - **healthchecks.io ping URLs** sit in root scripts that every local user can read; an agent could
   send a false "healthy" ping.
 - **The admin login is in the `docker` group**, which is root-equivalent: anything running as the

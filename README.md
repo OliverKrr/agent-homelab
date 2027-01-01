@@ -2,12 +2,19 @@
 
 [![CI](https://github.com/OliverKrr/agent-homelab/actions/workflows/ci.yml/badge.svg)](https://github.com/OliverKrr/agent-homelab/actions/workflows/ci.yml)
 
-Run [Claude Code](https://code.claude.com) agents unattended on a small server at home, reachable from
-the Claude app on your phone, with the monitoring, security and self-maintenance that an always-on
-host needs. An Ansible project for any Debian 12/13 host, arm64 or amd64, extracted from a setup that runs
-on a **Raspberry Pi 4 with an SSD**. Every role has run on a fresh Debian 13 (trixie) container and,
-with reboots, on a Debian 13 VM; CI lints the roles, tests the secret guard, the CVE watch and
-host-watch, and scans the history for secrets.
+A home for your [Claude Code](https://code.claude.com) agents, on a **Raspberry Pi**, on a **Mac**, or on both.
+They run unattended, you reach them from the Claude app on your phone, and the computer looks after itself:
+monitoring, security updates, and alerts by mail when something needs you.
+
+It is an Ansible project for Debian 12/13, arm64 or amd64, extracted from a setup that runs on a
+Raspberry Pi 4 and a Mac mini. A Mac gets its Debian as a small virtual machine, so the same roles work
+everywhere and the agents never see the Mac's own files.
+
+| You have | How it runs | Start from |
+| --- | --- | --- |
+| a Raspberry Pi or another Debian computer | everything on it | [examples/pi](examples/pi) |
+| a Mac that stays on, such as a Mac mini | everything in a Debian VM on it | [examples/mac](examples/mac) |
+| both | the Pi serves what must always answer, the Mac runs the agents, which need the memory | [examples/pi-and-mac](examples/pi-and-mac) |
 
 ![Overview: you reach the agents from the Claude app, the server looks after itself, and every alert takes one path to your inbox](docs/overview.svg)
 
@@ -39,6 +46,8 @@ What you get:
   user on a hidden display, started on the first DevTools connection and closed when idle. An
   nftables guard opens each DevTools port to its one user; you sign in over VNC through an SSH
   tunnel.
+- **Kept apart from your home.** On a Mac, or wherever you want it, an nftables guard lets the agents reach
+  the internet but not your home network, your tailnet or the Mac itself.
 - **Network.** ufw default-deny with an SSH allowlist, fail2ban, an optional HTTPS allowlist that
   also holds for Docker's published ports, Tailscale (tagged join, exit node, subnet routes), and a
   Cloudflare Tunnel to publish a site without a port forward or a public address.
@@ -67,6 +76,7 @@ What you get:
 | `base` | packages, locale, earlyoom with a kill mailer, `memory-short` (tells a real memory shortage from a full page cache), container swap-limit watcher, unattended-upgrades with a watchdog, strict ARP, boot-time repair of Docker logs after a power loss | on |
 | `raspberry_pi` | `cgroup_enable=memory` and `psi=1` on the kernel cmdline (vfat-safe backup), optional larger compressed swap, Wi-Fi-as-fallback and on-disk journal | off |
 | `notify` | msmtp to your SMTP relay, `host-notify`, digest and poll timers | on |
+| `net_guard` | agents reach the internet, not the home network, the tailnet or, in a VM, the computer around it; exceptions per user | off, on in the Mac examples |
 | `agent_host` | Node.js, Claude Code per agent user, managed settings and the secret guard, the Remote Control units, nightly updater, `claude-login`, workspace autosave | on |
 | `agent_spaces` | the `spaces` user and one `claude-space@<name>` server per entry of `claude_spaces`, each with its own login, repo and deploy key | off |
 | `agent_browser` | a hidden, socket-activated Chromium per agent user, the cdp-guard nftables table, Playwright MCP | off |
@@ -83,9 +93,12 @@ Roles run in the order of this table: `agent_browser` after the roles that creat
 
 ## What you need
 
-- **A host:** Debian 12 or 13 (or Raspberry Pi OS), arm64 or amd64, reachable over SSH with a login
-  that has sudo. A Raspberry Pi 4 or 5 with 4 GB or more and an SSD works well.
-- **A control machine** (macOS, Linux or WSL) with `ansible`, `just` and `uv`.
+- **A host**, one of:
+  - Debian 12 or 13 (or Raspberry Pi OS), arm64 or amd64, reachable over SSH with a login that has sudo.
+    A Raspberry Pi 4 or 5 with 4 GB or more and an SSD works well.
+  - a Mac with Apple silicon and 16 GB or more, with [Lima](https://lima-vm.io) (`brew install lima`). See
+    [On a Mac](#on-a-mac) for what it can and cannot do.
+- **A control machine** (macOS, Linux or WSL) with `ansible`, `just` and `uv`. For a VM on a Mac it is that Mac.
 - **A claude.ai account per agent and per space**: each signs in once and shows up as its own device.
 - **An SMTP relay** for the alert mails (the `notify` role is on by default), e.g. a Gmail app password.
 - **Optional:** a private GitHub repo per workspace or space (each gets its own deploy key), a
@@ -103,7 +116,9 @@ On your control machine:
 ```sh
 git clone https://github.com/OliverKrr/agent-homelab && cd agent-homelab
 just setup
-cp inventory.example.ini inventory.ini                 # your host and admin login
+cp -R examples/pi/. .                                  # or examples/mac, examples/pi-and-mac
+just mac up                                            # with a Mac: make the VM
+# now put your host's address and admin login into inventory.ini (the Mac's VM needs neither)
 cp group_vars/all.example.yml group_vars/all.yml       # mail relay, agents, optional roles
 cp tailscale-policy.example.hujson tailscale-policy.hujson   # with Tailscale: your tailnet policy
 cp secrets.example.yml secrets.yml                     # fill in, then:
@@ -131,6 +146,32 @@ printf '%s\n' '<code>' | sudo claude-login -a agent code   # the code the page s
 
 The host now appears as a device in the Claude app.
 
+## On a Mac
+
+`just mac up` makes a Debian VM called `homelab` from [mac/vm.yaml](mac/vm.yaml) (4 cores, 8 GB, 60 GB at most;
+change the file first if you want more). No folder of the Mac is shared with it and none of its ports opens on
+the Mac. `just mac check` says what is missing, and `just mac always-on` keeps the Mac awake, starts it after a
+power cut and starts the VM with it. That last one asks for your Mac password and refuses a MacBook.
+
+Where this guide says `ssh <admin>@<host>`, use `limactl shell homelab`; for the browser's port it is
+`ssh -F ~/.lima/homelab/ssh.config -L 5902:127.0.0.1:5902 lima-homelab`.
+
+Good to know before you choose:
+
+- **With FileVault on, a Mac waits for its password after every restart**, and so does the VM. Agents can wait;
+  a website that must always answer belongs on a Pi.
+- **Starting the VM at boot, before anyone signs in, is set up but has not been seen working yet**, not even on
+  the Mac this comes from. Check it after your first restart.
+- CI covers the Debian part. The Mac part is tried by hand, on Apple silicon; Intel Macs are untested.
+
+## With both
+
+`examples/pi-and-mac` has one inventory with two hosts. What both share is in `group_vars/all.yml`, what differs
+in `host_vars/pi.yml` and `host_vars/mac-vm.yml`; move a role from one to the other by moving its line. Deploy
+from the Mac; `just deploy --limit pi` takes one host alone. Both mail you themselves, with their name in the
+subject. If one falls silent it cannot say so: give the VM a healthchecks.io check of its own
+(`mac_heartbeat_url` in `secrets.yml`), and the Pi, with the `healthchecks` role, reports it.
+
 ## Day to day
 
 | What | How |
@@ -140,6 +181,7 @@ The host now appears as a device in the Claude app.
 | See open alerts | `sudo host-notify list` |
 | Send yourself sample mails | `sudo host-notify test` |
 | Log a space in | `sudo claude-login -a <space> start`, then `... code` as above |
+| Look after the Mac's side | `just mac check` |
 | Sign a browser in to a site | `ssh -L 5902:127.0.0.1:5902 <admin>@<host>`, then a VNC viewer on `localhost:5902` |
 | Is memory short, and why | `sudo memory-short` (prints nothing when it is not) |
 | What holds the memory | `sudo claude-memory-reset status` |

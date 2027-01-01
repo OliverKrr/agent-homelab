@@ -113,3 +113,11 @@ themselves too. Report what comes and goes, such as a build's processes, only wh
 see it.
 
 In the blueprint: the `host_watch` role, with `pre_tasks` and `post_tasks` in `playbook.yml`.
+
+## In a Lima VM, `useradd` runs out of subordinate ids
+
+After a few agents the next user fails with "Can't get unique subordinate UID range". Lima gives its first user a billion
+subordinate ids, which fills the range Debian hands out from. Raise `SUB_UID_MAX` and `SUB_GID_MAX` in
+`/etc/login.defs`; above Lima's block there is room.
+
+In the blueprint: the `provision` part of `mac/vm.yaml`.

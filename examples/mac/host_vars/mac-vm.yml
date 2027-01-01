@@ -1,0 +1,6 @@
+---
+# What differs from group_vars/all.yml on this host.
+enable_net_guard: true     # without it the agents reach your home network and the Mac's own ports
+base_docker: false         # true if containers run here too
+base_arp_strict: false     # for hosts with cable and Wi-Fi
+browser_viewer_user: "{{ ansible_user }}"   # with browsers: who may open their screen to sign in

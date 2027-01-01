@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 752" role="img" aria-labelledby="title desc">
   <!-- Shown in README.md. Change it together with a role that adds, drops or reroutes one of these parts. -->
   <title id="title">agent-homelab at a glance</title>
-  <desc id="desc">The Claude app reaches the agents through an outbound HTTPS connection. Visitors reach your containers through an optional Cloudflare Tunnel, your own devices come in over Tailscale, and the control machine deploys with Ansible. On the server, updates, self-healing, the CVE watch and host-watch report through host-notify to your inbox. healthchecks.io mails you when the server goes silent.</desc>
+  <desc id="desc">The Claude app reaches the agents through an outbound HTTPS connection. Visitors reach your containers through an optional Cloudflare Tunnel, your own devices come in over Tailscale, and the control machine deploys with Ansible. On the server, updates, self-healing, the CVE watch and host-watch report through host-notify to your inbox. The server is a Raspberry Pi, a Debian VM on a Mac, or both. healthchecks.io mails you when the server goes silent.</desc>
   <style>
     text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13.5px; fill: #47536b }
     .h { font-size: 15.5px; font-weight: 600; fill: #0e1726 }
@@ -33,7 +33,7 @@
   <text x="644" y="68" class="h" text-anchor="start">Control machine</text>
   <text x="644" y="89" class="b" text-anchor="start">just deploy (Ansible)</text>
   <rect x="10" y="176" width="820" height="414" rx="16" class="host"/>
-  <text x="24" y="202" class="k" text-anchor="start">YOUR SERVER: DEBIAN, NO PORT FORWARD NEEDED</text>
+  <text x="24" y="202" class="k" text-anchor="start">YOUR RASPBERRY PI, YOUR MAC (IN A DEBIAN VM), OR BOTH: NO PORT FORWARD NEEDED</text>
   <path d="M117 176L117 114" class="line" marker-end="url(#tip)"/>
   <text x="125" y="140" class="b" text-anchor="start">outbound</text>
   <text x="125" y="157" class="b" text-anchor="start">HTTPS only</text>

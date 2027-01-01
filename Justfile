@@ -22,6 +22,10 @@ setup:
         echo "installed ${c/\//.}"
     done
 
+# On a Mac: the Debian VM that is the host (check, up, always-on)
+mac *args:
+    ./mac/vm.sh {{args}}
+
 # Dry run of the whole playbook (or --tags <role>) with a diff of every change
 check *args:
     ansible-playbook playbook.yml {{vault}} --check --diff {{args}}

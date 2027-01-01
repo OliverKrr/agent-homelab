@@ -1,4 +1,5 @@
-inventory.ini
+/inventory.ini
+/host_vars/
 group_vars/all.yml
 secrets.yml
 .vaultpw

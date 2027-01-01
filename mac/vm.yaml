@@ -1,0 +1,25 @@
+# The Debian VM that is the host on a Mac (Lima, https://lima-vm.io). mac/vm.sh up makes it from this file.
+# Sizes are limits: memory comes back to macOS only when the VM stops, the disk grows as it fills.
+# The image only, not template:debian-13: that one also shares your whole home folder with the VM.
+base: template:_images/debian-13
+cpus: 4
+memory: 8GiB
+disk: 60GiB
+# Folders of the Mac the agents may see. Every user in the VM gets the same access, so leave it empty unless you need one.
+mounts: []
+containerd: {system: false, user: false}
+ssh: {loadDotSSHPubKeys: false, forwardAgent: false}
+# Lima would otherwise open every port of the VM on the Mac as well.
+portForwards:
+  - {guestIP: 0.0.0.0, guestIPMustBeZero: false, guestPortRange: [1, 65535], proto: any, ignore: true}
+# Lima gives its first user a billion subordinate ids, which fills Debian's range: after a few more users useradd
+# says "Can't get unique subordinate UID range". Above that block there is room.
+provision:
+  - mode: system
+    script: |
+      #!/bin/sh
+      set -eu
+      for key in SUB_UID_MAX SUB_GID_MAX; do
+        sed -i "/^$key[[:space:]]/d" /etc/login.defs
+        echo "$key 2000000000" >> /etc/login.defs
+      done

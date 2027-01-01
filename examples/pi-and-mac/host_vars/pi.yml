@@ -1,0 +1,7 @@
+---
+# What differs from group_vars/all.yml on this host: it serves, and no agent runs here.
+enable_raspberry_pi: true
+enable_agent_host: false
+enable_agent_spaces: false
+enable_agent_browser: false
+notify_host_label: pi

@@ -20,6 +20,16 @@ jobs:
       # Ansible Galaxy does not stop CI.
       - name: ansible-lint
         run: uvx --with ansible ansible-lint --offline
+      # As in the README's quick start: each example laid over a copy of the repo.
+      - name: The examples load
+        run: |
+          for setup in examples/*/; do
+            try=$(mktemp -d) && git archive HEAD | tar -x -C "$try" && cd "$try"
+            cp -R "$setup". . && cp group_vars/all.example.yml group_vars/all.yml && cp secrets.example.yml secrets.yml
+            uvx --from ansible-core --with ansible ansible-playbook playbook.yml --syntax-check
+            uvx --from ansible-core --with ansible ansible-inventory --list > /dev/null
+            cd -
+          done
 
   test:
     runs-on: ubuntu-latest
@@ -32,7 +42,7 @@ jobs:
           uv run --python 3.12 python -m unittest discover -s tests -v
       - name: Shell scripts parse
         run: |
-          for f in roles/*/files/*.sh roles/monitoring/files/* roles/base/files/memory-short \
+          for f in mac/*.sh roles/*/files/*.sh roles/monitoring/files/* roles/base/files/memory-short \
               roles/agent_host/files/claude-login roles/agent_host/files/claude-workspace-autosave; do
             bash -n "$f"
           done

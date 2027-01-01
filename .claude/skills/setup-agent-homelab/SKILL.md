@@ -1,6 +1,6 @@
 ---
 name: setup-agent-homelab
-description: Sets up this repo's playbook on a Debian or Raspberry Pi OS host - writes the inventory and group_vars from the examples, deploys role by role with a read-only check after each, and hands over the steps that need a person (vault values, claude.ai logins, deploy keys, Tailscale approval). Use when someone wants Claude Code agents running on their own home server or Raspberry Pi with this repo, or wants to add a role, an agent, a space or a browser to a host it already set up.
+description: Sets up this repo's playbook on a Raspberry Pi, another Debian host, a Mac (in a Debian VM) or a Pi and a Mac together - writes the inventory and group_vars from the examples, deploys role by role with a read-only check after each, and hands over the steps that need a person (vault values, claude.ai logins, deploy keys, Tailscale approval). Use when someone wants Claude Code agents running on their own home server, Raspberry Pi or Mac mini with this repo, or wants to add a role, an agent, a space or a browser to a host it already set up.
 ---
 
 # Set up agent-homelab
@@ -11,8 +11,12 @@ checks.
 
 ## Steps
 
-1. **Probe the control machine and the host.** Run `ansible --version`, `just --version`,
-   `uv --version` locally, then, with the address and admin login the person gives you:
+1. **Which setup, then probe.** Ask whether the host is a Raspberry Pi or other Debian computer, a Mac, or both, and
+   take `examples/pi`, `examples/mac` or `examples/pi-and-mac`. With both, the Pi serves what must always answer and the
+   Mac runs the agents, unless the person says otherwise. Run `ansible --version`, `just --version`, `uv --version`
+   locally. With a Mac you must be running on that Mac: read "On a Mac" in the README, tell the person its limits,
+   run `just mac check`, then `just mac up`; the VM is then the host, its admin login has sudo without a password, and
+   every `ssh <admin>@<host> '<command>'` below is `limactl shell --workdir / homelab bash -c '<command>'`. For any other host, with the address and admin login the person gives you:
    `ssh <admin>@<host> 'sudo -n true && echo sudo-ok; . /etc/os-release; echo $ID $VERSION_ID; uname -m; cat /proc/device-tree/model 2>/dev/null; ls /boot/firmware/cmdline.txt'`.
    If `sudo-ok` is missing, every `just` command below gets `-K` and the person types the password.
    Done when you know: Debian 12/13 or Raspberry Pi OS, arm64 or amd64, Pi model or none, whether
@@ -29,7 +33,8 @@ checks.
    | an agent on the phone | one `claude_agents` entry; its own user, workspace and login |
    | that agent to browse | an `agent_browsers` entry with the same `user`, `browser:` on the agent, `browser_viewer_user: <admin>`, `enable_agent_browser` |
    | several topics, one login each, cheap to add | `enable_agent_spaces`, one `claude_spaces` entry per topic (they share the `spaces` user, so at most one browser between them) |
-   | a Raspberry Pi | `enable_raspberry_pi` only when `/boot/firmware/cmdline.txt` exists |
+   | the agents kept off the home network | `enable_net_guard` (on in the Mac examples); a way out for one user in `net_guard_allow`, after that user exists |
+   | a Raspberry Pi | `enable_raspberry_pi` in its `host_vars`, only when `/boot/firmware/cmdline.txt` exists |
    | no containers | `base_docker: false`, `enable_monitoring` keeps only the memory reset |
    | reach it from outside home | `enable_tailscale`, a `tailscale-policy.hujson` from the example with their login in `tests`; `enable_firewall` only after Tailscale works (step 6) |
    | a Raspberry Pi on cable that also has Wi-Fi set up | `raspberry_pi_wifi_fallback: true` |
@@ -37,8 +42,9 @@ checks.
    | known vulnerabilities in the containers found, or fixed | `enable_cve_watch` alone scans and mails; `cve_watch_stack_dir` plus the token adds `cve_watch_briefing`, then `cve_watch_autofix` once a dry run looks right |
    | publish a site from it | `enable_cloudflare_tunnel`, `firewall_https_sources` at `[lan]` at most |
 
-3. **Write the local files.** `cp inventory.example.ini inventory.ini` and
-   `cp group_vars/all.example.yml group_vars/all.yml`, then fill them from steps 1-2; every port,
+3. **Write the local files.** `cp -R examples/<setup>/. .` and
+   `cp group_vars/all.example.yml group_vars/all.yml`, then fill them from steps 1-2, what holds for one
+   host only in `host_vars/<host>.yml`; every port,
    display and user in `agent_browsers` is unique. Run `just setup`. Done when both files hold no
    `example.com` value the person did not choose, and `ansible homelab -m ping` answers `pong`.
 
@@ -81,6 +87,8 @@ checks.
      public hostname per site pointing at the local service;
    - each browser: `ssh -L <vnc_port>:127.0.0.1:<vnc_port> <admin>@<host>`, a VNC viewer on
      `localhost:<vnc_port>`, and signing in to the sites that agent needs;
+   - with a Mac: `just mac always-on` in a terminal (it asks for the Mac password), and `just mac check` after the
+     next restart;
    - with `enable_raspberry_pi`: a reboot when convenient (the kernel flags apply at boot);
    - anything from step 5 that only they can fix (the relay password: `just edit-secrets`, then
      `just deploy --tags notify` and `sudo host-notify test`).
@@ -108,5 +116,5 @@ needs one, the person runs it. The vault password goes into `.vaultpw` by their 
 would print a secret, run the version that prints its status instead (`claude-login status`,
 `healthchecks-ctl status`).
 
-**Adding to a host already set up** (an agent, a space, a browser, a role): edit `group_vars/all.yml`,
-then step 5 for the affected roles only, then the matching items of step 7.
+**Adding to a host already set up** (an agent, a space, a browser, a role): edit `group_vars/all.yml`
+or that host's `host_vars` file, then step 5 for the affected roles only, then the matching items of step 7.
