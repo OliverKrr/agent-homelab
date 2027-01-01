@@ -43,6 +43,7 @@ jobs:
       - name: Shell scripts parse
         run: |
           for f in mac/*.sh roles/*/files/*.sh roles/monitoring/files/* roles/base/files/memory-short \
+              roles/disk_cleanup/files/disk-cleanup \
               roles/agent_host/files/claude-login roles/agent_host/files/claude-workspace-autosave; do
             bash -n "$f"
           done

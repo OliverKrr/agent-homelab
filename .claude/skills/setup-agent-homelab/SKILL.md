@@ -40,6 +40,7 @@ checks.
    | a Raspberry Pi on cable that also has Wi-Fi set up | `raspberry_pi_wifi_fallback: true` |
    | to hear about break-ins or changes nobody ordered | `enable_host_watch`; `host_watch_trusted_networks` when they log in over SSH from outside the LAN and the tailnet |
    | known vulnerabilities in the containers found, or fixed | `enable_cve_watch` alone scans and mails; `cve_watch_stack_dir` plus the token adds `cve_watch_briefing`, then `cve_watch_autofix` once a dry run looks right |
+   | images built on the host, or a small disk | `enable_disk_cleanup` |
    | publish a site from it | `enable_cloudflare_tunnel`, `firewall_https_sources` at `[lan]` at most |
 
 3. **Write the local files.** `cp -R examples/<setup>/. .` and

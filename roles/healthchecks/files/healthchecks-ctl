@@ -3,12 +3,16 @@
 
 The read-write API key lives in /etc/healthchecks/api-key (root, 0600; healthchecks_api_key in the
 Ansible vault, healthchecks role). Ping URLs and update URLs are
-write capabilities, so no subcommand ever prints them; checks are addressed by name or slug.
+write capabilities, so no subcommand prints them onto a screen; checks are addressed by name or slug.
+The one exception is `create`, whose ping URL has to reach the job: it goes to stdout, and only when
+stdout is a file or a pipe.
 
     healthchecks-ctl status                     key present and valid?
     healthchecks-ctl list                       every check: status, schedule, tz, grace, last ping
     healthchecks-ctl set <check> field=value…   schedule, tz, grace, timeout, desc, tags, name, manual_resume
     healthchecks-ctl pause|resume <check>
+    healthchecks-ctl create <name> field=value… > <file>
+        a new check (without integrations: host-notify hc-poll reports it) and its ping URL
     healthchecks-ctl sync-tz [--prefix P] [--tz TZ] [--dry-run]
         give every cron-scheduled check whose name starts with P the timezone TZ, so a check for a
         job that follows someone's local time moves with them when they travel. Defaults come from
@@ -117,6 +121,35 @@ def cmd_pause_resume(key: str, verb: str, ref: str) -> None:
     print(f"{c['name']}: {verb}d")
 
 
+def cmd_create(key: str, name: str, pairs: list[str]) -> None:
+    if sys.stdout.isatty():
+        die("create writes the ping URL to stdout: send it into a file or a pipe, never onto a screen", 2)
+    if name.startswith("-"):  # "create --help" made a check of that name and showed its ping URL
+        die(__doc__, 2)
+    if any(c.get("name") == name for c in checks(key)):
+        die(f"a check named {name!r} exists already", 2)
+    body: dict = {"name": name}
+    for p in pairs:
+        field, sep, val = p.partition("=")
+        if not sep or field not in SETTABLE or field == "name":
+            die(f"bad field {p!r}; settable: {', '.join(SETTABLE)}", 2)
+        t = SETTABLE[field]
+        body[field] = int(val) if t is int else (val.lower() in ("1", "true", "yes")) if t is bool else val
+    if "tz" in body and body["tz"] not in available_timezones():
+        die(f"unknown timezone {body['tz']!r}", 2)
+    c = call(key, "POST", f"{API}/checks/", body)
+    if "ping_url" not in c:
+        die("the API returned no ping URL (read-only key?)")
+    sys.stdout.write(c["ping_url"] + "\n")
+    print(f"{name}: created ({plan(c)}, grace {c.get('grace', 0) // 60}m)", file=sys.stderr)
+
+
+def cmd_pause_resume(key: str, verb: str, ref: str) -> None:
+    c = find(checks(key), ref)
+    call(key, "POST", f"{url_of(c)}/{verb}")
+    print(f"{c['name']}: {verb}d")
+
+
 def cmd_sync_tz(key: str, args: list[str]) -> None:
     dry = "--dry-run" in args
     try:
@@ -175,6 +208,8 @@ def main(argv: list[str]) -> None:
         cmd_list(key)
     elif cmd == "set" and len(rest) >= 2:
         cmd_set(key, rest[0], rest[1:])
+    elif cmd == "create" and len(rest) >= 1:
+        cmd_create(key, rest[0], rest[1:])
     elif cmd in ("pause", "resume") and len(rest) == 1:
         cmd_pause_resume(key, cmd, rest[0])
     elif cmd == "sync-tz":

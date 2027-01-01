@@ -1,0 +1,52 @@
+---
+- name: Install disk-cleanup
+  ansible.builtin.copy:
+    src: disk-cleanup
+    dest: /usr/local/sbin/disk-cleanup
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the service and its weekly timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: "{{ item.content }}"
+  loop:
+    - name: disk-cleanup.service
+      content: |
+        # Managed by agent-homelab (Ansible), disk_cleanup role
+        [Unit]
+        Description=Delete old Docker images, build cache and package caches
+        After=docker.service
+        [Service]
+        Type=oneshot
+        Environment=BUILD_CACHE_KEEP={{ disk_cleanup_build_cache }}
+        Environment=IMAGE_MAX_AGE={{ disk_cleanup_image_days | int * 24 }}h
+        Environment=NPM_MAX_DAYS={{ disk_cleanup_npm_days }}
+        ExecStart=/usr/local/sbin/disk-cleanup
+        Nice=19
+        IOSchedulingClass=idle
+        TimeoutStartSec=3h
+    - name: disk-cleanup.timer
+      content: |
+        # Managed by agent-homelab (Ansible), disk_cleanup role
+        [Unit]
+        Description=Weekly disk cleanup
+        [Timer]
+        OnCalendar={{ disk_cleanup_when }}
+        Persistent=true
+        [Install]
+        WantedBy=timers.target
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Enable the timer
+  ansible.builtin.systemd:
+    name: disk-cleanup.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: not ansible_check_mode

@@ -125,3 +125,19 @@ whatever hangs on it is skipped without a word. Here it was the DOCKER-USER guar
 both paths, or for the service, and run your checks on a host built the same way as production.
 
 In the blueprint: the `firewall` role's Docker check.
+
+## Docker never cleans up after itself
+
+Every build leaves cache, and every replaced image stays behind without a tag. Nobody notices until the disk is full: on
+one small server it was 84 GB of cache and 80 unused images within months. Clean up by rule and on a timer, but never with
+`docker system prune --volumes`: a volume whose container happens to be stopped counts as unused, and it holds your
+data. When the disk fills up, ask `docker system df` first; a `du` over the whole disk takes minutes and loads a
+Raspberry Pi heavily.
+
+In the blueprint: the `disk_cleanup` role.
+
+## Back up a live SQLite database through its backup API, not as a file
+
+In WAL mode the newest rows may be only in the `-wal` file, and a copy reads the files at different moments, so the
+backup can be torn without anything saying so. Use `sqlite3 <db> ".backup <copy>"` or your library's backup call, which
+gives one consistent file, and upload that one. When you restore, delete the old `-wal` and `-shm` files next to it.

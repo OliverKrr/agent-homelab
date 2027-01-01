@@ -1,0 +1,7 @@
+---
+# disk_cleanup: once a week, delete what can be built or downloaded again. Docker never cleans up after itself:
+# every build leaves cache and the replaced image behind. Docker volumes are never touched, they hold your apps' data.
+disk_cleanup_when: "Sun *-*-* 01:45:00"    # systemd OnCalendar
+disk_cleanup_build_cache: 10GB             # the newest build cache to keep, so a normal rebuild stays fast
+disk_cleanup_image_days: 180               # unused images with a tag go at this age; those without a tag at once
+disk_cleanup_npm_days: 30                  # npm's package cache, per user under /home

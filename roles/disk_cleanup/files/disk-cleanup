@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# disk-cleanup: delete what can be built or downloaded again. Weekly, root.
+#
+#   disk-cleanup             clean up
+#   disk-cleanup --dry-run   say what is there and what would go, change nothing
+#
+# Never touched: Docker volumes (the apps' data), running containers' images, and the
+# cve-autofix-rollback:* images younger than IMAGE_MAX_AGE.
+set -uo pipefail
+
+BUILD_CACHE_KEEP="${BUILD_CACHE_KEEP:-10GB}"   # newest build cache to keep, so a normal rebuild stays fast
+IMAGE_MAX_AGE="${IMAGE_MAX_AGE:-4320h}"        # 180 days: unused images go even when they carry a tag
+NPM_MAX_DAYS="${NPM_MAX_DAYS:-30}"             # npm downloads a missing package again
+
+dry=no
+case "${1:-}" in
+  --dry-run) dry=yes ;;
+  "") ;;
+  *) echo "usage: disk-cleanup [--dry-run]" >&2; exit 2 ;;
+esac
+[ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 2; }
+
+exec 9>/run/disk-cleanup.lock
+flock -n 9 || { echo "another disk-cleanup is running"; exit 0; }
+
+cd /   # find, run as another user, must be able to read the directory it starts in
+failed=()
+step() { # NAME COMMAND...
+  local name="$1"; shift
+  echo "== $name"
+  "$@" || { echo "FAILED: $name"; failed+=("$name"); }
+}
+tell() { if command -v host-notify >/dev/null; then host-notify "$@"; else cat >/dev/null; fi; }   # the notify role can be off
+free_kb() { df --output=avail -k / | tail -1 | tr -d ' '; }
+
+old_npm() { # as each user, never as root: an agent could point a link anywhere
+  local user home rc=0
+  while IFS=: read -r user _ _ _ _ home _; do
+    case "$home" in /home/*) ;; *) continue ;; esac
+    [ -d "$home/.npm/_cacache" ] || continue
+    if [ "$dry" = yes ]; then
+      runuser -u "$user" -- find "$home/.npm/_cacache" -xdev -type f -mtime "+$NPM_MAX_DAYS" -printf '%s\n' \
+        | awk -v u="$user" '{ s += $1 } END { printf "%s: %.1f GB\n", u, s / 1e9 }' || rc=1
+    else
+      echo "$user"
+      runuser -u "$user" -- find "$home/.npm/_cacache" -xdev -type f -mtime "+$NPM_MAX_DAYS" -delete || rc=1
+    fi
+  done < <(getent passwd)
+  return "$rc"
+}
+
+has_docker=no
+command -v docker >/dev/null && has_docker=yes
+
+if [ "$dry" = yes ]; then
+  if [ "$has_docker" = yes ]; then
+    step "Docker: space in use (build cache is cut to $BUILD_CACHE_KEEP)" docker system df
+    step "Images without a tag (those of running containers stay)" docker images --filter dangling=true
+    step "Images older than $IMAGE_MAX_AGE (those of running containers stay)" docker images --filter "until=$IMAGE_MAX_AGE"
+  fi
+  step "npm packages older than $NPM_MAX_DAYS days" old_npm
+  exit "$(( ${#failed[@]} > 0 ))"
+fi
+
+before=$(free_kb)
+if [ "$has_docker" = yes ]; then
+  # --force only skips the question. Images first: the cache they share is free to go afterwards.
+  step "Images without a tag" docker image prune --force
+  step "Unused images older than $IMAGE_MAX_AGE" docker image prune --all --force --filter "until=$IMAGE_MAX_AGE"
+  step "Build cache beyond $BUILD_CACHE_KEEP" docker builder prune --all --force --keep-storage "$BUILD_CACHE_KEEP"
+fi
+step "npm packages older than $NPM_MAX_DAYS days" old_npm
+step "Downloaded system packages" apt-get clean
+after=$(free_kb)
+
+freed=$(awk -v a="$after" -v b="$before" 'BEGIN { printf "%.1f", (a - b) / 1048576 }')
+echo "== Done: $freed GB freed, $(df -h --output=avail / | tail -1 | tr -d ' ') free"
+
+if [ "${#failed[@]}" -gt 0 ]; then
+  printf '%s\n' "Failed steps:" "${failed[@]}" "" "journalctl -u disk-cleanup.service" \
+    | tell send --level orange --key disk-cleanup --title "Disk cleanup failed in part" \
+        --impact "Old Docker data and caches keep growing; the disk fills up over weeks." \
+        --action "Run sudo disk-cleanup and read what it says about the failed step."
+  exit 1
+fi
+tell ok --key disk-cleanup </dev/null

@@ -129,3 +129,12 @@ with a real attempt and a counter, because a refused connection may just be a cl
 free, so a page on the Mac that trusts a header needs a secret of its own as well.
 
 In the blueprint: the `net_guard` role.
+
+## IPv6 forwarding for an exit node can take the host's own IPv6 away
+
+A Tailscale exit node or subnet router needs IP forwarding, and guides turn it on for IPv4 and IPv6 alike. With IPv6
+forwarding on, Linux ignores router announcements unless `accept_ra` is 2, so a host that learned its IPv6 route that way
+can lose it, hours later, when the old one runs out. Where the host is itself reached over IPv6, leave it off; the exit
+node then carries IPv4.
+
+In the blueprint: `tailscale_ipv6_forwarding` in the `tailscale` role.

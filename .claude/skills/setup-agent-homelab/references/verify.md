@@ -85,5 +85,9 @@ a host without a user D-Bus session.
 - `sudo host-watch show` prints nothing right after a deploy. A line it does print was there before the
   deploy: find what made that change, and let the person decide before anyone runs `accept --note`.
 
+## disk_cleanup
+- `sudo disk-cleanup --dry-run` exits 0 and lists what would go.
+- `systemctl list-timers disk-cleanup.timer --no-legend | wc -l` → 1.
+
 ## healthchecks
 - `sudo healthchecks-ctl status` → `key ok (read-write)`; without a key it says how to add one.

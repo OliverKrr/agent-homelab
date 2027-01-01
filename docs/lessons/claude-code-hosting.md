@@ -123,3 +123,24 @@ holds the DevTools port, starts the browser on the first connection and forwards
 after a close.
 
 In the blueprint: `chromium-hidden-cdp.socket` and `.service` in the `agent_browser` role.
+
+## A sandbox with internet still reaches the host through its sockets
+
+Giving a session a box of its own with an empty `/home`, `/var` and `/run` looks complete and is not. Abstract Unix sockets
+have no path: they belong to the network namespace, so a box that shares the host's network reaches, for example, the
+displays of signed-in browsers. Deny `AF_UNIX` there. A command the session starts can also read Claude's own
+environment, login token included, through `/proc`, so give commands a process view of their own. Test the box from inside,
+with a session that looks for ways out, and again after an update.
+
+## Untrusted text, private data and a way out never meet in one session
+
+Issues, logs, mails and web pages can carry instructions, and filters for them get bypassed. What holds is the split: a
+session that reads foreign text has no secrets and no right to push or deploy; the program that has them never runs what
+the session wrote before a check in a clean place, and takes the commands for that check from its own settings, not from
+the changed repo. If a session needs two of the three, take the third away.
+
+## An instruction test proves nothing until it fails without the instructions
+
+To see whether a `CLAUDE.md` helps, one asks sessions questions about the repo. Ours passed all of them, and passed them too
+with the documents removed: the answers were in the code, or the accepted patterns were too wide. Ask only what nothing but the
+document says, keep the answer key out of the copy, and run it once without the document; that side has to lose.

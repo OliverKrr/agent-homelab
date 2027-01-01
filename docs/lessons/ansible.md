@@ -52,3 +52,13 @@ once (guard the task on the file existing) when a package keeps them current any
 does for its keyring.
 
 In the blueprint: the `tailscale` role's repository tasks.
+
+## A handler that fails drops every handler after it, and the next run reports success
+
+One handler fails (a container that does not start), and the play stops before the others. Their files are already in
+place, so the next run finds nothing changed, notifies nobody and ends with `failed=0`, while services still run their
+old code. After a failed handler, look up what the `changed` tasks of that run had notified and do it by hand, or
+restart in a task that compares instead of a handler. A green second run proves nothing here; compare what runs with
+the repo.
+
+In the blueprint: the delicate restarts (`net_guard`, the DOCKER-USER guard) are tasks, not handlers.

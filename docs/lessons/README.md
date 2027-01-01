@@ -20,6 +20,8 @@ role.
 - [A swap cap does not protect a container's code pages](docker.md#a-swap-cap-does-not-protect-a-containers-code-pages)
 - [A hard power loss leaves NUL bytes in Docker's json-file logs, and `docker logs` stops](docker.md#a-hard-power-loss-leaves-nul-bytes-in-dockers-json-file-logs-and-docker-logs-stops)
 - [Debian's `docker.io` puts `dockerd` in `/usr/sbin`, Docker's packages in `/usr/bin`](docker.md#debians-dockerio-puts-dockerd-in-usrsbin-dockers-packages-in-usrbin)
+- [Docker never cleans up after itself](docker.md#docker-never-cleans-up-after-itself)
+- [Back up a live SQLite database through its backup API, not as a file](docker.md#back-up-a-live-sqlite-database-through-its-backup-api-not-as-a-file)
 
 ## Ansible
 
@@ -28,6 +30,7 @@ role.
 - [`backup: true` fails on a vfat boot partition](ansible.md#backup-true-fails-on-a-vfat-boot-partition)
 - [`ansible_managed` exists only in templates](ansible.md#ansible_managed-exists-only-in-templates)
 - [`get_url` reports a change in check mode when the server answers 304](ansible.md#get_url-reports-a-change-in-check-mode-when-the-server-answers-304)
+- [A handler that fails drops every handler after it, and the next run reports success](ansible.md#a-handler-that-fails-drops-every-handler-after-it-and-the-next-run-reports-success)
 
 ## Debian and Raspberry Pi OS
 
@@ -42,6 +45,8 @@ role.
 - [Debian 13 puts the old locale back at every boot](debian.md#debian-13-puts-the-old-locale-back-at-every-boot)
 - [An alarm for host changes is read only when deploys explain themselves](debian.md#an-alarm-for-host-changes-is-read-only-when-deploys-explain-themselves)
 - [In a Lima VM, `useradd` runs out of subordinate ids](debian.md#in-a-lima-vm-useradd-runs-out-of-subordinate-ids)
+- [cron's short PATH and a discarded stderr hide the real fault](debian.md#crons-short-path-and-a-discarded-stderr-hide-the-real-fault)
+- [A systemd path unit watches nothing behind a wildcard directory](debian.md#a-systemd-path-unit-watches-nothing-behind-a-wildcard-directory)
 
 ## Network
 
@@ -57,6 +62,7 @@ role.
 - [Trust an identity header only on a port that only the proxy's user can reach](network.md#trust-an-identity-header-only-on-a-port-that-only-the-proxys-user-can-reach)
 - [Two interfaces in one subnet: a repeater makes the host lose its wired LAN route](network.md#two-interfaces-in-one-subnet-a-repeater-makes-the-host-lose-its-wired-lan-route)
 - [A VM on a Mac reaches the Mac's own `127.0.0.1`](network.md#a-vm-on-a-mac-reaches-the-macs-own-127001)
+- [IPv6 forwarding for an exit node can take the host's own IPv6 away](network.md#ipv6-forwarding-for-an-exit-node-can-take-the-hosts-own-ipv6-away)
 
 ## Claude Code hosting
 
@@ -72,6 +78,9 @@ role.
 - [DevTools on a browser shared with another user exposes that user's files](claude-code-hosting.md#devtools-on-a-browser-shared-with-another-user-exposes-that-users-files)
 - [Close idle browsers by DevTools commands received, not by traffic](claude-code-hosting.md#close-idle-browsers-by-devtools-commands-received-not-by-traffic)
 - [Start browsers on demand through a socket unit](claude-code-hosting.md#start-browsers-on-demand-through-a-socket-unit)
+- [A sandbox with internet still reaches the host through its sockets](claude-code-hosting.md#a-sandbox-with-internet-still-reaches-the-host-through-its-sockets)
+- [Untrusted text, private data and a way out never meet in one session](claude-code-hosting.md#untrusted-text-private-data-and-a-way-out-never-meet-in-one-session)
+- [An instruction test proves nothing until it fails without the instructions](claude-code-hosting.md#an-instruction-test-proves-nothing-until-it-fails-without-the-instructions)
 
 ## Supply chain
 

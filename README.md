@@ -53,7 +53,7 @@ What you get:
   Cloudflare Tunnel to publish a site without a port forward or a public address.
 - **Self-healing.** Containers whose healthcheck says unhealthy are restarted (unless many fail at
   once, which means the host is starved); idle Claude servers and browsers are restarted or closed
-  before they fill the memory. healthchecks.io is the dead-man switch for the host as a whole.
+  before they fill the memory; a weekly cleanup removes what Docker leaves behind. healthchecks.io is the dead-man switch for the host as a whole.
 - **A CVE watch that fixes what it can prove.** Trivy scans every running container four times a day
   and mails new findings that have a fix, once each. Two optional layers build on it: a daily
   headless Claude run with web access and nothing else reads the vendor advisories a scanner cannot
@@ -85,6 +85,7 @@ What you get:
 | `monitoring` | `restart-unhealthy` with a storm guard, `claude-memory-reset` for idle servers and browsers | on |
 | `cve_watch` | a Trivy scan of the running containers every 6 hours; optional: a daily Claude advisory briefing, gated automatic updates and rebuilds of one Compose stack | off |
 | `host_watch` | reports new users, keys, units, ports, setuid programs, container rights and logins that no deploy explains; nightly check of every packaged program | off |
+| `disk_cleanup` | once a week: Docker images nobody uses, old build cache and package caches; never a volume | off |
 | `healthchecks` | `healthchecks-ctl` and the API key the host heartbeat needs, optional timezone sync | off |
 | `firewall` | ufw default-deny, SSH and HTTPS allowlists, the DOCKER-USER guard, fail2ban | off |
 
@@ -183,6 +184,7 @@ subject. If one falls silent it cannot say so: give the VM a healthchecks.io che
 | Log a space in | `sudo claude-login -a <space> start`, then `... code` as above |
 | Look after the Mac's side | `just mac check` |
 | Sign a browser in to a site | `ssh -L 5902:127.0.0.1:5902 <admin>@<host>`, then a VNC viewer on `localhost:5902` |
+| What a cleanup of the disk would delete | `sudo disk-cleanup --dry-run` |
 | Is memory short, and why | `sudo memory-short` (prints nothing when it is not) |
 | What holds the memory | `sudo claude-memory-reset status` |
 | List the healthchecks.io checks | `sudo healthchecks-ctl list` |

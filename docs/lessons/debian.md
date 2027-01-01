@@ -121,3 +121,17 @@ subordinate ids, which fills the range Debian hands out from. Raise `SUB_UID_MAX
 `/etc/login.defs`; above Lima's block there is room.
 
 In the blueprint: the `provision` part of `mac/vm.yaml`.
+
+## cron's short PATH and a discarded stderr hide the real fault
+
+cron runs root's jobs with `PATH=/usr/bin:/bin`, so a tool in `/usr/sbin` is "not found", and a script with
+`2>/dev/null || true` then reports something else entirely, such as a missing login. Set the PATH inside the script, put the
+tool's own error text into the alert, and test the way cron does:
+`sudo env -i HOME=/root PATH=/usr/bin:/bin <script>`. Also keep a fallback outside the substitution:
+`x=$(cmd) || x='[]'`, because in `x=$(cmd || echo '[]')` the failed command's output stays in `x`.
+
+## A systemd path unit watches nothing behind a wildcard directory
+
+`PathExistsGlob=/var/lib/app/in/*/*.json` loads, shows as active and never fires for a new file: systemd puts its watch on
+the last directory before the wildcard. Write one line per directory, and add a slow timer for what slips through. Test
+with two files in a row, since the first may have been picked up by the start itself.

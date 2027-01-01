@@ -19,6 +19,7 @@ enable_cloudflare_tunnel: false   # publish a site without a port forward
 enable_monitoring: true
 enable_cve_watch: false      # vulnerability scan of the containers, optional Claude briefing and fixes
 enable_host_watch: false     # report changes to the host that no deploy and no package explains
+enable_disk_cleanup: false   # weekly: old Docker images, build cache and package caches; never volumes
 enable_healthchecks: false
 
 # --- base -------------------------------------------------------------------
@@ -84,6 +85,7 @@ firewall_lan_subnet: "192.168.1.0/24"
 tailscale_tags: ["tag:server"]     # must exist in your tailnet policy's tagOwners
 # tailscale_exit_node: true
 # tailscale_advertise_routes: ["192.168.1.0/24"]
+# tailscale_ipv6_forwarding: false   # for a host that is itself reached over IPv6
 # The tailnet policy: cp tailscale-policy.example.hujson tailscale-policy.hujson, put your login in
 # its tests; the role pushes it once the OAuth client is in secrets.yml.
 

@@ -21,6 +21,11 @@ tailscale_advertise_routes: []
 # 100.64.0.0/10 back to this host, so LAN devices see the client's own tailnet address.
 tailscale_snat_subnet_routes: true
 
+# An exit node or subnet routes need IP forwarding. With IPv6 forwarding on, the kernel stops taking its IPv6 route
+# from the router's announcements unless accept_ra is 2, so a host that is reached over IPv6 can drop off the net.
+# false keeps IPv6 as it is; the exit node then carries IPv4 only.
+tailscale_ipv6_forwarding: true
+
 # The tailnet policy, kept in git and pushed through the API on every deploy of this role. Needs an
 # OAuth client with the policy_file scope (admin console, Settings, Trust credentials) as
 # tailscale_policy_client_id / tailscale_policy_client_secret in secrets.yml; without them, or

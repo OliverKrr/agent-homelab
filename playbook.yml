@@ -61,6 +61,9 @@
     - role: host_watch
       tags: [host_watch]
       when: enable_host_watch | default(false) | bool
+    - role: disk_cleanup
+      tags: [disk_cleanup]
+      when: enable_disk_cleanup | default(false) | bool
     - role: healthchecks
       tags: [healthchecks]
       when: enable_healthchecks | default(false) | bool
