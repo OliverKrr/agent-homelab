@@ -4,35 +4,30 @@
   <desc id="desc">The Claude app reaches the agents through an outbound HTTPS connection. Visitors reach your containers through an optional Cloudflare Tunnel, your own devices come in over Tailscale, and the control machine deploys with Ansible. On the server, updates, self-healing, the CVE watch and host-watch report through host-notify to your inbox. The server is a Raspberry Pi, a Debian VM on a Mac, or both. healthchecks.io mails you when the server goes silent.</desc>
   <style>
     text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13.5px; fill: #47536b }
-    .h { font-size: 15.5px; font-weight: 600; fill: #0e1726 }
-    .k { font-size: 12px; font-weight: 600; letter-spacing: .06em; fill: #5b6780 }
-    .bg { fill: #ffffff } .host { fill: #eef2f8; stroke: #c3cddd }
-    .card { fill: #ffffff; stroke: #8f9cb3; stroke-width: 1.3 }
-    .you { fill: #e6effd; stroke: #2f6fd6 } .opt { stroke-dasharray: 5 4 }
-    .line { fill: none; stroke: #5b6780; stroke-width: 1.6 } .tip { fill: #5b6780 }
-    @media (prefers-color-scheme: dark) {
-      text { fill: #b4bfd2 } .h { fill: #f2f5fa } .k { fill: #97a4bb }
-      .bg { fill: #0d1117 } .host { fill: #141c2a; stroke: #33415a }
-      .card { fill: #1b2536; stroke: #66758f } .you { fill: #17305a; stroke: #6ea3f5 }
-      .line { stroke: #97a4bb } .tip { fill: #97a4bb }
-    }
+    .h { font-size: 15.5px; font-weight: 700; fill: #0e1726 }
+    .k { font-size: 12px; font-weight: 700; letter-spacing: .06em; fill: #55607c }
+    .bg { fill: #ffffff } .host { fill: #eef1f8 }
+    .card { fill: #ffffff; stroke: #c9d1e2; stroke-width: 1.5 } .opt { stroke: #8f9cb3; stroke-dasharray: 5 4 }
+    .sky { fill: #8ecbff; stroke: none } .lilac { fill: #c6b5ff; stroke: none } .coral { fill: #ff9b85; stroke: none } .mint { fill: #8fe0b4; stroke: none }
+    .on { fill: #0e1726 }
+    .line { fill: none; stroke: #0e1726; stroke-width: 2.2; stroke-linecap: round } .tip { fill: none; stroke: #0e1726; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round }
   </style>
-  <defs><marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" class="tip"/></marker></defs>
-  <rect width="840" height="752" rx="12" class="bg"/>
+  <defs><marker id="tip" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M2 1L6 4L2 7" class="tip"/></marker></defs>
+  <rect width="840" height="752" rx="24" class="bg"/>
   <text x="24" y="30" class="k" text-anchor="start">OUTSIDE</text>
-  <rect x="24" y="42" width="186" height="68" rx="10" class="card you"/>
+  <rect x="24" y="42" width="186" height="68" rx="16" class="card sky"/>
   <text x="38" y="68" class="h" text-anchor="start">Claude app</text>
-  <text x="38" y="89" class="b" text-anchor="start">on your phone or laptop</text>
-  <rect x="226" y="42" width="186" height="68" rx="10" class="card opt"/>
+  <text x="38" y="89" class="b on" text-anchor="start">on your phone or laptop</text>
+  <rect x="226" y="42" width="186" height="68" rx="16" class="card opt"/>
   <text x="240" y="68" class="h" text-anchor="start">Anyone's browser</text>
   <text x="240" y="89" class="b" text-anchor="start">visits your site</text>
-  <rect x="428" y="42" width="186" height="68" rx="10" class="card opt"/>
+  <rect x="428" y="42" width="186" height="68" rx="16" class="card opt"/>
   <text x="442" y="68" class="h" text-anchor="start">Your own devices</text>
   <text x="442" y="89" class="b" text-anchor="start">in your Tailscale network</text>
-  <rect x="630" y="42" width="186" height="68" rx="10" class="card"/>
+  <rect x="630" y="42" width="186" height="68" rx="16" class="card"/>
   <text x="644" y="68" class="h" text-anchor="start">Control machine</text>
   <text x="644" y="89" class="b" text-anchor="start">just deploy (Ansible)</text>
-  <rect x="10" y="176" width="820" height="414" rx="16" class="host"/>
+  <rect x="10" y="176" width="820" height="414" rx="24" class="host"/>
   <text x="24" y="202" class="k" text-anchor="start">YOUR RASPBERRY PI, YOUR MAC (IN A DEBIAN VM), OR BOTH: NO PORT FORWARD NEEDED</text>
   <path d="M117 176L117 114" class="line" marker-end="url(#tip)"/>
   <text x="125" y="140" class="b" text-anchor="start">outbound</text>
@@ -45,45 +40,45 @@
   <text x="529" y="157" class="b" text-anchor="start">pages</text>
   <path d="M723 114L723 174" class="line" marker-end="url(#tip)"/>
   <text x="731" y="140" class="b" text-anchor="start">SSH</text>
-  <rect x="24" y="220" width="186" height="140" rx="10" class="card you"/>
+  <rect x="24" y="220" width="186" height="140" rx="16" class="card lilac"/>
   <text x="38" y="246" class="h" text-anchor="start">Claude Code agents</text>
-  <text x="38" y="267" class="b" text-anchor="start">one Linux user each,</text>
-  <text x="38" y="285" class="b" text-anchor="start">no sudo, no docker</text>
-  <text x="38" y="303" class="b" text-anchor="start">+ spaces: one per topic</text>
-  <text x="38" y="321" class="b" text-anchor="start">+ a browser on demand</text>
-  <text x="38" y="339" class="b" text-anchor="start">secret guard on all</text>
-  <rect x="226" y="220" width="186" height="140" rx="10" class="card"/>
+  <text x="38" y="267" class="b on" text-anchor="start">one Linux user each,</text>
+  <text x="38" y="285" class="b on" text-anchor="start">no sudo, no docker</text>
+  <text x="38" y="303" class="b on" text-anchor="start">+ spaces: one per topic</text>
+  <text x="38" y="321" class="b on" text-anchor="start">+ a browser on demand</text>
+  <text x="38" y="339" class="b on" text-anchor="start">secret guard on all</text>
+  <rect x="226" y="220" width="186" height="140" rx="16" class="card"/>
   <text x="240" y="246" class="h" text-anchor="start">Your containers</text>
   <text x="240" y="267" class="b" text-anchor="start">websites and apps</text>
   <text x="240" y="285" class="b" text-anchor="start">you run with</text>
   <text x="240" y="303" class="b" text-anchor="start">Docker Compose</text>
-  <rect x="428" y="220" width="186" height="140" rx="10" class="card opt"/>
+  <rect x="428" y="220" width="186" height="140" rx="16" class="card opt"/>
   <text x="442" y="246" class="h" text-anchor="start">Firewall</text>
   <text x="442" y="267" class="b" text-anchor="start">everything closed</text>
   <text x="442" y="285" class="b" text-anchor="start">except what you allow,</text>
   <text x="442" y="303" class="b" text-anchor="start">Docker's ports too</text>
-  <rect x="630" y="220" width="186" height="140" rx="10" class="card"/>
+  <rect x="630" y="220" width="186" height="140" rx="16" class="card"/>
   <text x="644" y="246" class="h" text-anchor="start">This repo's roles</text>
   <text x="644" y="267" class="b" text-anchor="start">every setting is a file</text>
   <text x="644" y="285" class="b" text-anchor="start">here; most parts can</text>
   <text x="644" y="303" class="b" text-anchor="start">be switched off</text>
   <text x="24" y="394" class="k" text-anchor="start">LOOKS AFTER ITSELF</text>
-  <rect x="24" y="406" width="186" height="104" rx="10" class="card"/>
+  <rect x="24" y="406" width="186" height="104" rx="16" class="card"/>
   <text x="38" y="432" class="h" text-anchor="start">Updates</text>
   <text x="38" y="453" class="b" text-anchor="start">Claude Code nightly,</text>
   <text x="38" y="471" class="b" text-anchor="start">with rollback; security</text>
   <text x="38" y="489" class="b" text-anchor="start">upgrades for Debian</text>
-  <rect x="226" y="406" width="186" height="104" rx="10" class="card"/>
+  <rect x="226" y="406" width="186" height="104" rx="16" class="card"/>
   <text x="240" y="432" class="h" text-anchor="start">Self-healing</text>
   <text x="240" y="453" class="b" text-anchor="start">restarts unhealthy</text>
   <text x="240" y="471" class="b" text-anchor="start">containers and idle</text>
   <text x="240" y="489" class="b" text-anchor="start">agents, saves memory</text>
-  <rect x="428" y="406" width="186" height="104" rx="10" class="card opt"/>
+  <rect x="428" y="406" width="186" height="104" rx="16" class="card opt"/>
   <text x="442" y="432" class="h" text-anchor="start">CVE watch</text>
   <text x="442" y="453" class="b" text-anchor="start">scans containers, fixes</text>
   <text x="442" y="471" class="b" text-anchor="start">what passes its checks,</text>
   <text x="442" y="489" class="b" text-anchor="start">rolls back if not</text>
-  <rect x="630" y="406" width="186" height="104" rx="10" class="card opt"/>
+  <rect x="630" y="406" width="186" height="104" rx="16" class="card opt"/>
   <text x="644" y="432" class="h" text-anchor="start">host-watch</text>
   <text x="644" y="453" class="b" text-anchor="start">reports new users,</text>
   <text x="644" y="471" class="b" text-anchor="start">keys, ports and jobs</text>
@@ -92,17 +87,17 @@
   <path d="M319 510V534" class="line"/>
   <path d="M521 510V534" class="line"/>
   <path d="M723 510V534" class="line"/>
-  <rect x="24" y="534" width="792" height="42" rx="10" class="card you"/>
+  <rect x="24" y="534" width="792" height="42" rx="16" class="card coral"/>
   <text x="38" y="560" class="h" text-anchor="start">host-notify</text>
-  <text x="134" y="560" class="b" text-anchor="start">one mail path: urgent alerts at once, one reminder a day, the rest in a daily digest</text>
+  <text x="134" y="560" class="b on" text-anchor="start">one mail path: urgent alerts at once, one reminder a day, the rest in a daily digest</text>
   <path d="M218 576L218 632" class="line" marker-end="url(#tip)"/>
   <text x="228" y="614" class="b" text-anchor="start">mail</text>
   <path d="M622 590L622 632" class="line" marker-end="url(#tip)"/>
   <text x="632" y="614" class="b" text-anchor="start">sign of life</text>
-  <rect x="24" y="636" width="388" height="68" rx="10" class="card you"/>
+  <rect x="24" y="636" width="388" height="68" rx="16" class="card mint"/>
   <text x="38" y="662" class="h" text-anchor="start">Your inbox</text>
-  <text x="38" y="683" class="b" text-anchor="start">a traffic light on every mail</text>
-  <rect x="428" y="636" width="388" height="68" rx="10" class="card opt"/>
+  <text x="38" y="683" class="b on" text-anchor="start">a traffic light on every mail</text>
+  <rect x="428" y="636" width="388" height="68" rx="16" class="card opt"/>
   <text x="442" y="662" class="h" text-anchor="start">healthchecks.io</text>
   <text x="442" y="683" class="b" text-anchor="start">mails you when the server itself goes silent</text>
   <rect x="24" y="722" width="26" height="14" rx="4" class="card"/>

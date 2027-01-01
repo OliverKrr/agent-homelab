@@ -16,9 +16,13 @@ everywhere and the agents never see the Mac's own files.
 | a Mac that stays on, such as a Mac mini | everything in a Debian VM on it | [examples/mac](examples/mac) |
 | both | the Pi serves what must always answer, the Mac runs the agents, which need the memory | [examples/pi-and-mac](examples/pi-and-mac) |
 
+![You chat in the Claude app, a small computer at home does the work, and your agents keep going when your laptop is closed](docs/flow.svg)
+
+The same in detail:
+
 ![Overview: you reach the agents from the Claude app, the server looks after itself, and every alert takes one path to your inbox](docs/overview.svg)
 
-The same with pictures: [oliverkrr.de/projects/agent-homelab](https://oliverkrr.de/projects/agent-homelab/)
+On the web, with pictures: [oliverkrr.de/projects/agent-homelab](https://oliverkrr.de/projects/agent-homelab/)
 
 What you get:
 
@@ -223,7 +227,7 @@ example trip included).
 ## More
 
 The setup behind this blueprint also runs tools of my own, from CLIs for agents to self-hosted services:
-see [my other projects](https://github.com/OliverKrr#projects).
+**[oliverkrr.de](https://oliverkrr.de/)** shows them with pictures and how they fit together.
 
 ## Support
 
