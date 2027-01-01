@@ -219,6 +219,20 @@ for planning one trip: rules for booking proposals and personal data, notes on c
 and seasonal traps, and a static travel report with a map for family and friends (a fictional
 example trip included).
 
+## Give your server's Claude a memory
+
+The Claude Code session you use to change your server starts from zero each time. Let it write down what it
+found out, and the next session does not search for the same fault again. Keep that in a private repo of your
+own next to this one: a fork of this repo is public, and such notes describe your network. How you organise
+them is up to you. To begin, start a session in the new repo and ask:
+
+> Set up a small knowledge base in this repo for what we learn about my server. Suggest a simple structure,
+> say in its `CLAUDE.md` when to read it and when to add to it, and write a skill for adding something. No
+> passwords or keys go in there.
+
+Start small and let it grow with what you really look up. [The lessons here](docs/lessons/README.md) show what
+such an entry can look like.
+
 ## Development
 
 `just test` runs the tests of the secret guard, host-watch and, on Linux, of the CVE watch

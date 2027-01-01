@@ -94,6 +94,8 @@ checks.
    - with `enable_raspberry_pi`: a reboot when convenient (the kernel flags apply at boot);
    - anything from step 5 that only they can fix (the relay password: `just edit-secrets`, then
      `just deploy --tags notify` and `sudo host-notify test`).
+   - optional: a small knowledge base for the sessions that will maintain this host (README, "Give your server's
+     Claude a memory"). Offer it, in a private repo of theirs, built the way they want it.
    Done when the person has the list; after their logins, `sudo claude-login -a <name> status`
    shows each unit `active`.
 
