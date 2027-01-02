@@ -24,6 +24,8 @@ The same in detail:
 
 On the web, with pictures: [oliverkrr.de/projects/agent-homelab](https://oliverkrr.de/projects/agent-homelab/)
 
+Four of its lessons in pictures: [Four failures that looked healthy](https://oliverkrr.de/posts/failures-that-looked-healthy/)
+
 What you get:
 
 - **Agents on your phone.** Each agent is an unprivileged Linux user running a Claude Code
